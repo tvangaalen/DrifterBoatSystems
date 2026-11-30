@@ -27,6 +27,8 @@
   once now covered by a test
 - Anchor watch NMEA output: also the AIS ships of the Orca Core's own receiver (!AIVDM position and static reports;
   setting AIS on the NMEA output, on by default)
+- Anchor watch: anchor and radius from the track (learning, then the estimate with how sure it is, a dashed circle on
+  the map, Apply asks first)
 
 ## 1.4
 
