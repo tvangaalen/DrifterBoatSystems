@@ -25,6 +25,7 @@ const SET = [   // [key, label, hint, min, max, step, unit, group]; bools have n
   ["internet_ais", "Internet AIS (aisstream.io)", "The own AIS receiver always wins; internet ships are drawn hollow", , , , , "Other"],
   ["nfl_tracking", "Position to noforeignland.com", "Every 10 min under way, once a day at anchor", , , , , "Other"],
   ["nfl_on_anchor", "Track to noforeignland.com when the anchor drops", "", , , , , "Other"],
+  ["estimate_margin", "Margin on the radius from the track", "Added to the swing when the anchor is estimated from the track", 0, 100, 1, "m", "Other"],
   ["nmea_port", "NMEA port (phone GPS)", "Network GPS, e.g. GPS2IP, over UDP and TCP", 1024, 65535, 1, "", "GPS"],
   ["nmea_out", "NMEA output (e.g. Navionics)", "The GPS in use, with its COG, SOG and heading, to apps on the boat's network", , , , , "GPS"],
   ["nmea_out_ais", "AIS on the NMEA output", "The ships of the Orca Core's own AIS receiver (not internet AIS), for the same apps", , , , , "GPS"],
@@ -135,6 +136,7 @@ const m = {
         </div>
         <div class="stack">
           <div class="card pad" id="aCtl"></div>
+          <div class="card pad est" id="aEst" hidden></div>
         </div></div>
         <div class="tiles" id="aTiles"></div>
         <details class="secfold" id="aLogFold"><summary><h2 class="sec">Events<span class="r" id="aLogSum"></span></h2></summary>
@@ -230,6 +232,8 @@ function initMap(lib) {
   ly.circle = L.circle([0, 0], {radius: 1, weight: 2, dashArray: "8 6", interactive: false});
   ly.maxc = L.circle([0, 0], {radius: 1, weight: 1, dashArray: "2 5", fill: false, interactive: false});
   ly.rode = L.polyline([], {weight: 1.5, interactive: false});
+  ly.est = L.circle([0, 0], {radius: 1, weight: 2, dashArray: "4 5", fill: false, interactive: false});   // the estimate from the track
+  ly.estc = L.circleMarker([0, 0], {radius: 5, weight: 2, fill: true, fillOpacity: .25, interactive: false});
   ly.anchor = L.marker([0, 0], {icon: L.divIcon({className: "boaticon", html: `<svg viewBox="0 0 24 24" class="u-w-26 u-h-26 i"><use href="#i-anchor"/></svg>`, iconSize: [26, 26], iconAnchor: [13, 13]}), interactive: false, keyboard: false});
   ly.boat = L.marker([0, 0], {icon: L.divIcon({className: "boaticon", html: "", iconSize: [36, 36], iconAnchor: [18, 18]}), interactive: false, keyboard: false, zIndexOffset: 1000});
   ly.track = L.layerGroup().addTo(map); ly.ais = L.layerGroup().addTo(map);
@@ -248,6 +252,9 @@ function drawMap(s) {
   if (!map) return;
   const a = draft && s.anchor ? {...s.anchor, lat: draft.lat, lon: draft.lon} : s.anchor, b = s.boat || {}, p = b.pos;
   const alarm = (s.alarms || []).length > 0, c = alarm ? cssv("--bad") : draft ? cssv("--warn") : mapCol("limit");
+  const est = s.estimate && s.estimate.state === "ready" && !draft ? s.estimate : null;
+  show(ly.est, !!(a && est)); show(ly.estc, !!(a && est));
+  if (a && est) { const ec = cssv("--accent"); ly.est.setLatLng([est.lat, est.lon]).setRadius(est.radius).setStyle({color: ec}); ly.estc.setLatLng([est.lat, est.lon]).setStyle({color: ec, fillColor: ec}); }
   show(ly.circle, !!a); show(ly.maxc, !!a && s.max_dist > 0); show(ly.anchor, !!a); show(ly.rode, !!(a && p)); show(ly.boat, !!p);
   if (a) {
     ly.circle.setLatLng([a.lat, a.lon]).setRadius(a.radius).setStyle({color: c, fillColor: c, fillOpacity: alarm ? .18 : .07});
@@ -286,6 +293,8 @@ function fit(s) {
   // the map zooms in steps of 0.05 for this. A boat outside the circle stays in view.
   let bb = a ? L.latLng(a.lat, a.lon).toBounds(2 * Math.max(a.radius, s.max_dist || 0)) : L.latLng(p.lat, p.lon).toBounds(160);
   if (a && p) bb = bb.extend(L.latLng(p.lat, p.lon));
+  const est = a && s.estimate && s.estimate.state === "ready" ? s.estimate : null;      // the suggested circle fits too
+  if (est) bb = bb.extend(L.latLng(est.lat, est.lon).toBounds(2 * est.radius));
   const z = Math.min(20, map.getBoundsZoom(bb, false, L.point(16, 16))), c = bb.getCenter();
   if (Math.abs(z - map.getZoom()) > .04 || map.getCenter().distanceTo(c) > 2) { m._fitting = true; map.setView(c, z, {animate: false}); m._fitting = false; }
 }
@@ -344,6 +353,7 @@ function renderWatch(s) {
     $("aSil").disabled = !(s.alarms || []).length || silenced; $("aSil").textContent = silenced ? `Silenced until ${hm(s.silenced_until)}` : "Silence 5 min";
     $("aMove").setAttribute("aria-pressed", !!draft); $("aMove").textContent = draft ? "Moving…" : "Move anchor";
   } else { $("aDrop").disabled = !b.pos; scope(); }
+  renderEst(s);
   $("aTiles").innerHTML = tiles(s);
   $("aTrackInfo").textContent = s.track_points ? `Track since ${dayTime(s.track_start)} · ${s.track_points.toLocaleString("en-GB")} points` : "Track: empty, recording starts with the next position";
   const evs = s.events || [], last = evs[evs.length - 1], nBad = evs.filter(e => e.kind === "alarm").length;     // folded: a one-line summary
@@ -351,6 +361,40 @@ function renderWatch(s) {
   $("aLog").innerHTML = (s.events || []).slice().reverse().map(e => `<div class="${e.kind === "alarm" ? "bad" : e.kind === "warn" ? "warn" : ""}"><time>${dayTime(e.t)}</time><span class="msg">${esc(e.text)}</span></div>`).join("") || `<div class="empty">Nothing yet</div>`;
   $("aFoot").textContent = `Anchor watch ${s.version || ""} · not for navigation`;
   drawMap(s);
+}
+// The anchor and the radius estimated from the track (the server's anchor/estimate.py): learning first, then the estimate
+// with how sure it is, applied only through its confirmation (Cancel the default; the server checks the values again).
+const QUAL = {good: ["ok", "Good"], fair: ["warn", "Fair"], poor: ["bad", "Poor"]};
+function renderEst(s) {
+  const el = $("aEst"), e = s.anchor && s.estimate; el.hidden = !e;
+  if (!e) { el.innerHTML = ""; return; }
+  const bar = (k, frac, v) => `<div class="erow"><span>${k}</span><div class="pbar"><i style="width:${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%"></i></div><span>${v}</span></div>`;
+  let html;
+  if (e.state === "no_heading") html = `<div class="k"><b>Anchor from the track</b></div><p class="hint u-m-6-0-0">The GPS in use gives no heading: the anchor cannot be estimated from the track.</p>`;
+  else if (e.state === "learning") html = `<div class="u-d-flex u-jc-between u-gap-8"><b>Learning the anchor position…</b><span class="hint">${f0(Math.min(e.minutes, e.need_minutes))} of ${f0(e.need_minutes)} min</span></div>
+    <div class="pbar u-mt-8"><i style="width:${Math.round(e.progress * 100)}%"></i></div>
+    <p class="hint u-m-6-0-0">Swing ${f0(e.swing_deg)}° so far · needs about ${f0(e.need_deg)}°. The suggestion comes when the boat has lain to the anchor long enough and swung.</p>`;
+  else if (e.state === "poor") html = `<div class="u-d-flex u-jc-between u-gap-8"><b>Anchor from the track</b><span class="badge bad">Poor</span></div>
+    <p class="hint u-m-6-0-0">The track is too irregular for an estimate (spread ±${f0(e.spread_m)} m). Is the anchor holding?</p>`;
+  else {
+    const a = s.anchor, same = e.shift_m < 1.5 && Math.abs(e.radius - a.radius) < 1, [qc, qt] = QUAL[e.quality] || QUAL.fair;
+    html = `<div class="u-d-flex u-jc-between u-gap-8"><b>Anchor from the track</b><span class="badge ${qc}">${qt}</span></div>
+      <div class="ebars">${bar("Swing", e.swing_deg / 180, `${f0(e.swing_deg)}°`)}${bar("Track", e.minutes / 180, `${f0(e.minutes)} min`)}${bar("Spread", 1 - e.spread_m / 10, `±${f0(e.spread_m)} m`)}</div>
+      <div class="minis"><div class="mini"><div class="l">Anchor</div><div class="n">${f0(e.shift_m)} m${e.shift_m >= 1 ? ` ${card(e.shift_bearing)}` : ""}</div></div>
+        <div class="mini"><div class="l">Swing</div><div class="n">${f0(e.swing_m)} m</div></div>
+        <div class="mini"><div class="l">New radius</div><div class="n">${f0(e.radius)} m</div></div></div>
+      <div class="u-d-flex u-jc-between u-ai-center u-gap-8 u-mt-10"><span class="hint">${f0(e.swing_m)} m + ${f0(s.settings.estimate_margin)} m margin · now ${f0(a.radius)} m${e.shift_m > 15 ? ' · <b class="warnc">large shift: check that the anchor holds</b>' : ""}</span>
+        ${same ? `<span class="hint">Matches the anchor set</span>` : `<button class="btn sec" type="button" id="aEstApply">Apply…</button>`}</div>`;
+  }
+  if (el.dataset.html !== html && !($("aEstApply") || {}).disabled) { el.innerHTML = html; el.dataset.html = html; }
+}
+async function applyEstimate(b) {
+  const s = m.state.data, e = s && s.estimate, a = s && s.anchor; if (!e || !a || e.state !== "ready") return;
+  const items = [`Anchor position: ${e.shift_m >= 1 ? `moves ${f0(e.shift_m)} m ${card(e.shift_bearing)}` : "stays"}`,
+    `Alarm radius: ${f0(a.radius)} → ${f0(e.radius)} m (swing ${f0(e.swing_m)} m + ${f0(s.settings.estimate_margin)} m margin)`];
+  if (!(await D.confirm({title: "Set the anchor from the track?", items, ok: "Apply", cancel: "Cancel",
+    note: `From ${f0(e.minutes)} min of track and ${f0(e.swing_deg)}° of swing, spread ±${f0(e.spread_m)} m. A dragging anchor moves the estimate with it: check that the anchor holds.`}))) return;
+  cmd({action: "apply_estimate", lat: e.lat, lon: e.lon, radius: e.radius}, "Anchor and radius set from the track", b);
 }
 function scope() {
   const s = m.state.data; if (!s || !$("aScope")) return;
@@ -578,6 +622,7 @@ async function onClick(e) {
     const la = c.lat.toFixed(4), lo = c.lng.toFixed(4); window.open(`https://www.windy.com/${la}/${lo}?${la},${lo},10`, "_blank", "noopener"); return; }
   if (b.dataset.nudge) return nudge(b.dataset.nudge, 1);
   if (b.id === "aMove") return setMove(!draft);
+  if (b.id === "aEstApply") return applyEstimate(b);
   if (b.id === "aMoveCancel") return setMove(false);
   if (b.id === "aMoveSave") return saveMove();
   if (b.id === "aNewTrack") { if (await D.confirm({title: "Start a new track?", text: "The recorded track and the max swing are deleted.", ok: "Start new track", cancel: "Keep it", danger: true})) cmd({action: "clear_track"}, "New track started", b); return; }

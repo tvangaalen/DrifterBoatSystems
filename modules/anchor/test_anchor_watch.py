@@ -48,6 +48,28 @@ class AnchorWatchTest(unittest.TestCase):
 
     def tearDown(self): self.s.dir.cleanup()
 
+    def test_estimate_samples_and_apply(self):
+        self.s.run(25, lat=LAT, lon=LON, heading_deg=200.0)
+        self.assertEqual(len(self.w.swing), 3); self.assertEqual(self.w.swing[-1][3], 200.0)   # every 10 s, with the heading
+        self.w.anchor["set_at"] = self.s.t - 4000                                               # dropped before these samples
+        self.w.swing.clear(); self.w.swing.extend(swinging(self.s.t - 3600))
+        self.w.est_t = 0; self.s.run(1, lat=LAT, lon=LON, heading_deg=200.0)
+        e = self.w.state()["estimate"]; self.assertEqual(e["state"], "ready")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.w.command({"action": "apply_estimate", "lat": e["lat"] + 0.001, "lon": e["lon"], "radius": e["radius"]})
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.w.command({"action": "apply_estimate", "lat": e["lat"], "lon": e["lon"], "radius": e["radius"] + 10})
+        self.w.pending["drag"] = self.s.t
+        with self.assertRaisesRegex(ValueError, "alarm"):
+            self.w.command({"action": "apply_estimate", "lat": e["lat"], "lon": e["lon"], "radius": e["radius"]})
+        del self.w.pending["drag"]
+        self.w.command({"action": "apply_estimate", "lat": e["lat"], "lon": e["lon"], "radius": e["radius"]})
+        a = self.w.anchor; self.assertEqual((a["lat"], a["lon"], a["radius"]), (e["lat"], e["lon"], e["radius"]))
+        self.assertIn("Anchor set from the track", self.w.events[-1]["text"])
+        self.w.save(); self.assertEqual(len(json.loads(self.w.state_file.read_text())["swing"]), len(self.w.swing))   # kept over a restart
+        self.w.command({"action": "raise"}); self.assertEqual(len(self.w.swing), 0); self.assertIsNone(self.w.estimate)
+        with self.assertRaisesRegex(ValueError, "not set"): self.w.command({"action": "apply_estimate", "lat": LAT, "lon": LON, "radius": 40})
+
     def test_map_colours(self):     # per theme, #rrggbb only
         self.w.command({"action": "settings", "settings": {"col_track_dark": " #ABCDEF "}})
         self.assertEqual(self.w.settings["col_track_dark"], "#abcdef")
@@ -716,6 +738,60 @@ class AnchorWatchTest(unittest.TestCase):
         for c in ({"action": "radius", "radius": 1}, {"action": "radius", "radius": "x"}, {"action": "nope"},
                   {"action": "settings", "settings": {"confirm_s": -1}}):
             with self.assertRaises(ValueError): self.w.command(c)
+
+
+def swinging(t0, minutes=60, swing_deg=90, chain=35.0, off=3.0, noise=1.5, yaw=6.0, slack=0.2, heading=True, true=(6.0, 6.0), seed=1):
+    """Samples [t, lat, lon, heading] of a boat lying to an anchor at `true` (m east, north of LAT/LON) on `chain` m from
+    the bow, swinging through swing_deg, with GPS noise, yaw and moments of slack chain (made-up positions)."""
+    import random
+    from anchor.estimate import _latlon
+    rnd, out = random.Random(seed), []
+    for i in range(int(minutes * 6)):
+        w = -swing_deg / 2 + swing_deg * i / max(1, minutes * 6 - 1) + rnd.gauss(0, 3)            # bearing anchor -> bow
+        L = chain * (0.5 + rnd.random() * 0.3 if rnd.random() < slack else 1.0)
+        bx, by = true[0] + L * math.sin(math.radians(w)), true[1] + L * math.cos(math.radians(w))
+        h = (w + 180 + rnd.gauss(0, yaw)) % 360                                                   # the bow points at the anchor
+        gx, gy = bx - off * math.sin(math.radians(h)) + rnd.gauss(0, noise), by - off * math.cos(math.radians(h)) + rnd.gauss(0, noise)
+        out.append([t0 + i * 10, *_latlon(gx, gy, LAT, LON), h if heading else None])
+    return out
+
+
+class EstimateTest(unittest.TestCase):
+    """The anchor and the radius estimated from the swing (anchor/estimate.py)."""
+    A = {"lat": LAT, "lon": LON, "radius": 40, "set_at": 999_000.0}
+
+    def est(self, samples, margin=10):
+        from anchor.estimate import estimate
+        return estimate(samples, self.A, 3.0, margin, samples[-1][0])
+
+    def off_by(self, e, true=(6.0, 6.0)):
+        from anchor.estimate import _xy
+        x, y = _xy(e["lat"], e["lon"], LAT, LON); return math.hypot(x - true[0], y - true[1])
+
+    def test_finds_the_anchor_and_the_radius(self):
+        for kw in ({}, {"noise": 4}, {"slack": 0.5}, {"true": (0.0, 0.0)}):
+            e = self.est(swinging(1_000_000.0, **kw))
+            self.assertEqual((e["state"], e["method"]), ("ready", "heading"), kw)
+            self.assertLess(self.off_by(e, kw.get("true", (6.0, 6.0))), 2.5, kw)
+            self.assertAlmostEqual(e["swing_m"], 38, delta=6)                       # chain 35 + GPS 3 m behind the bow
+            self.assertEqual(e["radius"], math.ceil(e["swing_m"] + 10)); self.assertEqual(e["progress"], 1.0)
+        self.assertEqual(self.est(swinging(1_000_000.0), margin=0)["radius"], math.ceil(self.est(swinging(1_000_000.0))["swing_m"]))
+
+    def test_learning_until_enough_time_and_swing(self):
+        e = self.est(swinging(1_000_000.0, minutes=20))
+        self.assertEqual(e["state"], "learning"); self.assertAlmostEqual(e["progress"], 0.66, delta=0.02)
+        e = self.est(swinging(1_000_000.0, swing_deg=10))                          # steady wind: lies to it but hardly swings
+        self.assertEqual(e["state"], "learning"); self.assertLess(e["swing_deg"], 60); self.assertLess(e["progress"], 1)
+        e = self.est(swinging(1_000_000.0, minutes=2))
+        self.assertEqual((e["state"], e["samples"]), ("learning", 12)); self.assertNotIn("radius", e)
+
+    def test_no_estimate_without_heading_or_when_irregular(self):
+        self.assertEqual(self.est(swinging(1_000_000.0, heading=False))["state"], "no_heading")
+        e = self.est(swinging(1_000_000.0, noise=12, yaw=30))
+        self.assertEqual((e["state"], e["quality"]), ("poor", "poor"))
+        from anchor.estimate import estimate
+        self.assertIsNone(estimate([], None, 3, 10, 0))
+        old = swinging(1_000_000.0); self.assertEqual(estimate(old, {**self.A, "set_at": 2_000_000.0}, 3, 10, old[-1][0])["samples"], 0)   # before the drop
 
 
 class TileCacheTest(unittest.TestCase):

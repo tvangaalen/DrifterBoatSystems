@@ -225,6 +225,9 @@ select.field{padding-right:30px;-webkit-appearance:none;appearance:none;backgrou
 .minis.m4 .mini{padding:8px;display:flex;flex-direction:column;justify-content:space-between;gap:2px}
 .minis.m4 .mini .l{white-space:normal;line-height:1.2}
 .mini{background:var(--card2);border-radius:10px;padding:8px 10px;min-width:0}
+.est .ebars{display:grid;gap:6px;margin-top:10px}   /* Anchor watch: the anchor estimated from the track */
+.est .erow{display:grid;grid-template-columns:52px 1fr 60px;align-items:center;gap:8px;font-size:12px;color:var(--muted)}.est .erow>span:last-child{text-align:right;color:var(--fg);font-weight:650}
+.est .pbar{height:6px;border-radius:3px;background:var(--bg2);overflow:hidden}.est .pbar i{display:block;height:100%;background:var(--accent)}
 .mini.shore{background:var(--okbg);box-shadow:inset 0 0 0 1px var(--ok)}.mini.shore .l,.mini.shore .n{color:var(--ok)}   /* Overview Energy tile: shore power connected */
 .mini.shore .l .i{width:12px;height:12px;vertical-align:-2px;margin-right:3px}
 .mini .l{font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

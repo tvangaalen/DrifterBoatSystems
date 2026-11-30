@@ -69,6 +69,7 @@ DEFAULTS = {
     "nmea_port": NET_GPS_PORT,  # network GPS (NMEA over UDP and TCP, e.g. GPS2IP) listens on this port
     "nmea_out": True,         # send the active GPS (position, COG, SOG, heading) as NMEA 0183 to apps on the LAN, e.g. Navionics
     "nmea_out_port": NMEA_OUT_PORT,  # ... as a TCP server and a UDP broadcast on this port (not the same as nmea_port)
+    "estimate_margin": 10.0,  # m, added to the swing for the radius suggested from the track (estimate.py)
     "nmea_out_ais": True,     # ... with the AIS targets of the Core's own receiver (!AIVDM, aisout.py)
     # map colours (#rrggbb) per theme for the track, the anchor circle and the max swing; Night keeps its own reds
     "col_track_light": "#d1009a", "col_track_dark": "#ff3bd4",
@@ -79,4 +80,4 @@ SETTING_LIMITS = {"default_radius": (5, 2000), "confirm_s": (0, 600), "gps_timeo
                   "min_depth": (0, 500), "max_wind_kn": (0, 150), "bow_offset": (-50, 50), "track_hours": (1, 72),
                   "alive_minutes": (0, 1440), "bow_height": (0, 10), "loa": (0, 100), "min_ais_dist": (0, 2000),
                   "draught": (0, 10), "transducer_depth": (0, 5), "nmea_port": (1024, 65535),
-                  "nmea_out_port": (1024, 65535)}
+                  "nmea_out_port": (1024, 65535), "estimate_margin": (0, 100)}

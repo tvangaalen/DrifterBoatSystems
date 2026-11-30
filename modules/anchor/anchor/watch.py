@@ -11,6 +11,7 @@ from anchor.chain import ChainFormula, chain_advice
 from anchor.geo import dist_bearing_m, offset
 from anchor.gps import NetGPS, position_sources, read_boat
 from anchor.aisout import core_targets
+from anchor.estimate import SAMPLE_EVERY_S as EST_EVERY_S, WINDOW_S as EST_WINDOW_S, estimate
 from anchor.nmeaout import nav_values
 from anchor.settings import AIS_ALARM_AGE_S, BOOT_JITTER_S, CORE_INFO_S, DEFAULTS, DEFAULT_GPS, DIAG_S, FRESH_S, FROZEN_S, HOLD_LOG_S, HOLD_M, HOLD_MERGE_S, HOLD_NEAR_M, HOLD_SOON_S, NET_AWAY_M, ROUTE_KEYS, SETTING_LIMITS, SLOW_GPS, TRACK_EVERY_S, VERSION, log
 from anchor.tide import depth_window
@@ -54,6 +55,8 @@ class AnchorWatch:
         self.pending = {}                  # id -> time the condition started
         self.silenced_until = 0
         self.max_dist = 0.0
+        self.swing = deque()               # [t, lat, lon, heading] while the anchor is down, for the estimate (estimate.py)
+        self.estimate, self.est_t = None, 0.0
         self.boat = {"pos": None, "heading": None, "depth": None, "depth_transducer": None, "tws": None, "twd": None, "sog": None}
         self.last_pos_t = None
         self.last_source = None
@@ -92,6 +95,7 @@ class AnchorWatch:
         if self.settings["gps_sources"] == "4,127,3": self.settings["gps_sources"] = DEFAULT_GPS   # old default (< 1.2.0)
         self.anchor = d.get("anchor"); self.max_dist = d.get("max_dist", 0.0)
         self.track = deque(d.get("track", [])); self.events.extend(d.get("events", [])); self.last_depth = d.get("last_depth")
+        self.swing = deque(x for x in d.get("swing", []) if isinstance(x, list) and len(x) == 4)
         self.gps_seen = {str(k): v for k, v in (d.get("gps_seen") or {}).items() if isinstance(v, dict)}
         self.gps_deleted = {str(k): v for k, v in (d.get("gps_deleted") or {}).items() if isinstance(v, dict)}
         self.nfl_sent = d.get("nfl_sent") if isinstance(d.get("nfl_sent"), dict) else None
@@ -103,7 +107,7 @@ class AnchorWatch:
     def save(self):
         with self.lock:
             d = {"settings": self.settings, "anchor": self.anchor, "max_dist": self.max_dist,
-                 "track": list(self.track), "events": list(self.events), "last_depth": self.last_depth, "gps_seen": self.gps_seen, "gps_deleted": self.gps_deleted,
+                 "track": list(self.track), "swing": list(self.swing), "events": list(self.events), "last_depth": self.last_depth, "gps_seen": self.gps_seen, "gps_deleted": self.gps_deleted,
                  "nfl_sent": self.nfl.sent if self.nfl is not None else self.nfl_sent, "core_boot": self.core_boot,
                  "net_gps": dict(self.netgps.sources)}
             self.dirty = False
@@ -233,6 +237,12 @@ class AnchorWatch:
                 if not self.track or now - self.track[-1][0] >= TRACK_EVERY_S:
                     self.track.append([round(now, 1), round(pos["lat"], 7), round(pos["lon"], 7)]); self.dirty = True
                 while self.track and self.track[0][0] < now - s["track_hours"] * 3600: self.track.popleft()
+                if self.anchor and (not self.swing or now - self.swing[-1][0] >= EST_EVERY_S):
+                    h = boat.get("heading")
+                    self.swing.append([round(now, 1), round(pos["lat"], 7), round(pos["lon"], 7), round(h, 1) if h is not None else None])
+            while self.swing and self.swing[0][0] < now - EST_WINDOW_S: self.swing.popleft()
+            if now - self.est_t >= 30:
+                self.est_t = now; self.estimate = estimate(list(self.swing), self.anchor, s["bow_offset"], s["estimate_margin"], now)
             if self.nfl is not None and self.nfl.sent != self.nfl_sent: self.nfl_sent = self.nfl.sent; self.dirty = True
 
             cond = {}
@@ -472,18 +482,35 @@ class AnchorWatch:
                 self.anchor = {"lat": lat, "lon": lon, "radius": radius, "set_at": now, "depth": self.boat["depth"]}
                 self.max_dist = dist_bearing_m(lat, lon, pos["lat"], pos["lon"])[0]
                 self._push_cancel(); self.alarms.clear(); self.pending.clear()
+                self.swing.clear(); self.estimate, self.est_t = None, 0.0
                 self.event(f"Anchor down at {lat:.6f}, {lon:.6f}" + (f", {ahead:.0f} m ahead of the GPS" if ahead else "") + f", radius {radius:.0f} m", now)
                 if self.nfl is not None and self.nfl.configured and s["nfl_on_anchor"]: self.nfl.dropped()
             elif act == "move":
                 if not self.anchor: raise ValueError("Anchor is not set")
                 self.anchor["lat"], self.anchor["lon"] = _num(c, "lat", -90, 90), _num(c, "lon", -180, 180)
                 self.max_dist = 0.0; self.event(f"Anchor position moved to {self.anchor['lat']:.6f}, {self.anchor['lon']:.6f}", now)
+                self.est_t = 0.0
+            elif act == "apply_estimate":
+                # only what the page showed and the user confirmed, and never while the boat may be dragging
+                e = self.estimate
+                if not self.anchor: raise ValueError("Anchor is not set")
+                if "drag" in self.alarms or "drag" in self.pending: raise ValueError("Not while the anchor alarm is on (the boat may be dragging)")
+                if not e or e["state"] != "ready": raise ValueError("No estimate to apply")
+                lat, lon, rad = _num(c, "lat", -90, 90), _num(c, "lon", -180, 180), _num(c, "radius", 5, 2000)
+                if dist_bearing_m(lat, lon, e["lat"], e["lon"])[0] > 3 or abs(rad - e["radius"]) > 2:
+                    raise ValueError("The estimate has changed: check it again")
+                moved = dist_bearing_m(self.anchor["lat"], self.anchor["lon"], lat, lon)[0]
+                self.anchor.update(lat=lat, lon=lon, radius=rad)
+                if pos: self.max_dist = dist_bearing_m(lat, lon, pos["lat"], pos["lon"])[0]
+                self.est_t = 0.0
+                self.event(f"Anchor set from the track: moved {moved:.0f} m, radius {rad:.0f} m (swing {e['swing_m']:.0f} m + {s['estimate_margin']:g} m)", now)
             elif act == "radius":
                 if not self.anchor: raise ValueError("Anchor is not set")
                 self.anchor["radius"] = _num(c, "radius", 5, 2000); self.event(f"Radius set to {self.anchor['radius']:.0f} m", now)
             elif act == "raise":
                 if self.anchor: self.event("Anchor up – watch stopped", now)
                 self._push_cancel(); self.anchor = None; self.alarms.clear(); self.pending.clear(); self.silenced_until = 0
+                self.swing.clear(); self.estimate = None
             elif act == "silence":
                 mins = _num(c, "minutes", 0.5, 60)
                 if self.alarms:
@@ -628,7 +655,7 @@ class AnchorWatch:
                    "alarms": [{"id": k, "text": self.ALARM_TEXT[k], "detail": v.get("detail", ""), "since": v["since"]} for k, v in self.alarms.items()],
                    "pending": {k: now - t for k, t in self.pending.items() if k not in self.alarms},
                    "sounding": self.sounding(now), "silenced_until": self.silenced_until if self.alarms else 0,
-                   "max_dist": self.max_dist, "events": list(self.events)[-40:], "track_gen": self.track_gen,
+                   "max_dist": self.max_dist, "estimate": self.estimate, "events": list(self.events)[-40:], "track_gen": self.track_gen,
                    "push": {"configured": bool(self.notifier and self.notifier.configured),
                             "last_error": self.notifier.last_error if self.notifier else None,
                             "last_sent": self.notifier.last_sent if self.notifier else None},
