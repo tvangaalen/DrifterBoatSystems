@@ -13,7 +13,7 @@ The rules for Claude Code (and for anyone): [../CLAUDE.md](../CLAUDE.md).
    │  gateway drifter.py ── serves web/, passes allowed routes on   │
    │     │ HTTP 127.0.0.1 + X-Drifter-Token                         │
    │     ├── energy  (MasterVolt, FastAPI)  :8000  USB MasterBus, Bluetooth DALY
-   │     ├── anchor  (FastAPI)              :8766  Orca Core 2 (read-only), NMEA :10110 on the LAN
+   │     ├── anchor  (FastAPI)              :8766  Orca Core 2 (read-only), NMEA in :10110 and out :10111 on the LAN
    │     ├── guard   (BoatGuard, FastAPI)   :8095  UniFi router, EZVIZ camera, Pushover
    │     ├── washer  (FastAPI)              :8080  VIOMI W1 (miio)
    │     └── enginelog (FastAPI)            :8097  the engine log (data/log.json); engine data from the Orca Core, alarms from the YDEN-02

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Anchor watch: NMEA 0183 output of the GPS in use (RMC, GGA, VTG, plus HDT/HDG when that GPS has a heading, as the
+  Orca Core does) on TCP 10111 and as a UDP broadcast, for Navionics and other chart apps on the boat's network; a
+  setting with its port, its status under Connections; add_firewall_rule.cmd opens TCP 10111 (run it again)
 - Anchor map: Map/Sat/Plain on the same row as Seamarks, Fit and Windy (narrower; on a phone the buttons drop their
   icons so all four fit)
 - Anchor watch: changing the GPS order works again (the order now holds devices, n<NAME>, which the settings check

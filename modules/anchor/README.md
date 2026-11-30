@@ -119,7 +119,25 @@ to 600 stored messages after a reconnect; the watch only takes a sentence whose 
 PC's clock. A phone goes ashore in the dinghy, so a network GPS more than 100 m from every other active GPS is
 skipped (*far from the other GPS*); with no other GPS active it is used as it is. Only senders on the private LAN
 are accepted. GPS2IP's free Lite version is said to lack some functions; buy the full version if UDP Push is
-missing.
+missing. The SOG and COG in its RMC sentences are kept too (for the NMEA output below).
+
+### NMEA output: the GPS in use for Navionics and other chart apps
+
+The watch sends the GPS it uses (the first usable source of the GPS order, with the same failover, frozen and
+"far from the other GPS" checks as the alarm) as NMEA 0183 on the boat LAN, once a second (`anchor/nmeaout.py`):
+**RMC, GGA, VTG**, and **HDT/HDG** when that same GPS reports a heading (the Orca Core 2, source 254, does).
+Position, COG, SOG and heading all come from that one source; a heading from another device is not mixed in. A
+magnetic heading or COG is turned into true with the variation the source (else the Core) reports. Without a usable
+GPS nothing is sent, so the app falls back to its own GPS instead of showing an old position.
+
+It goes out two ways on port **10111** (Settings > GPS sources: *NMEA output*, *NMEA output port*; the port must
+differ from the network GPS's): a TCP server on the watch PC's LAN address and a UDP broadcast on the LAN. It is
+output only: what an app sends is ignored, nothing reaches the Core or the NMEA 2000 network. Private-LAN apps only,
+eight at a time. *GPS & links > Connections > NMEA output* shows the source sent, whether COG and heading are in it,
+and the apps connected over TCP.
+
+In Navionics Boating: add an NMEA source with the watch PC's address (e.g. 192.168.1.166), port 10111, TCP (or UDP
+for the broadcast). `add_firewall_rule.cmd` opens TCP 10111; run it again after changing the port there too.
 
 ### What it does
 
@@ -253,7 +271,8 @@ missing.
     [--state anchor_state.json] [--tile-cache tile_cache] [--no-ais] [--no-nmea]
 ```
 
-`--no-nmea` switches the network GPS listener off (the test servers use it); its port is a setting on the page.
+`--no-nmea` switches NMEA on the LAN off: the network GPS listener and the NMEA output (the test servers use it); their
+ports are settings on the page.
 
 Without `DRIFTER_TOKEN` in its environment it refuses every request but `GET /health`.
 

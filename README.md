@@ -38,7 +38,8 @@ viomi-w1-controller, now archived on GitHub); their history and release tags are
 - **iPhone and iPad**: tab bar at the bottom on iPhone, a sidebar on iPad (an icon rail in portrait). Safe areas, large touch targets, no zooming on inputs. Add it to the home screen for a full-screen app.
 - 24-hour times everywhere.
 
-Only the app (port 8100) and the anchor watch's network GPS (port 10110) listen on the boat LAN; every module
+Only the app (port 8100), the anchor watch's network GPS (port 10110) and its NMEA output of the GPS in use (TCP
+10111 and a UDP broadcast, e.g. for Navionics) are on the boat LAN; every module
 server listens on 127.0.0.1 and has no page of its own.
 
 ## Safety

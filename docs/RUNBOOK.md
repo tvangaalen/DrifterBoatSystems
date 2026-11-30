@@ -11,7 +11,7 @@ All times are 24-hour. Paths are the boat PC's.
 | **Drifter service** (`drifterd.py`, Windows service *Drifter*, "Drifter Boat Systems") | `C:\Drifter` | control API 127.0.0.1:8099 |
 | Gateway and app (`drifter.py`, `web/`) | `C:\Drifter` | **https://192.168.1.166:8100/** (the only address on the LAN) |
 | Energy (MasterVolt) | `C:\Drifter\modules\energy` | 127.0.0.1:8000 |
-| Anchor watch | `C:\Drifter\modules\anchor` | 127.0.0.1:8766; network GPS (NMEA) on 192.168.1.166:10110 |
+| Anchor watch | `C:\Drifter\modules\anchor` | 127.0.0.1:8766; network GPS (NMEA) on 192.168.1.166:10110; NMEA output (TCP and UDP broadcast) on 10111 |
 | BoatGuard | `C:\Drifter\modules\guard` | 127.0.0.1:8095 |
 | Washer controller | `C:\Drifter\modules\washer` | 127.0.0.1:8080 |
 
@@ -148,5 +148,5 @@ System → Alerts shows whether it is ready and has *Send test*. It never restar
 5. In an **elevated** PowerShell in `C:\Drifter`: `powershell -NoProfile -ExecutionPolicy Bypass -File
    tools\install_service.ps1` (asks for your Windows password: the service runs as your account), then
    `tools\create_shortcut.ps1` for the desktop icon and `add_firewall_rule.cmd` (Run as administrator: the app TCP 8100, network GPS
-   TCP/UDP 10110 and the YDEN-02's UDP 1456, on every network profile, from the boat's LAN and Teleport only).
+   TCP/UDP 10110, the YDEN-02's UDP 1456 and the NMEA output's TCP 10111, on every network profile, from the boat's LAN and Teleport only).
 6. `py -3.12 tools\verify_live.py`.
