@@ -7,12 +7,16 @@ skipped there). With no usable position nothing is sent: an app then shows its o
 
 Two ways out on the same port (setting nmea_out_port): a TCP server (the app connects to this PC's LAN address) and a
 UDP broadcast on the LAN. Output only: what a TCP client sends is read and thrown away, nothing goes to the Core or the
-NMEA 2000 network. Private-LAN clients only, at most MAX_CLIENTS at a time."""
+NMEA 2000 network. Private-LAN clients only, at most MAX_CLIENTS at a time.
+
+With `ais_now` (setting nmea_out_ais) the Core's own AIS targets go out on the same port as !AIVDM (aisout.py), also
+when there is no position of our own."""
 import asyncio, ipaddress, socket, time
 from datetime import datetime, timezone
 
 from orca_reader import KN, RAD
 
+from anchor.aisout import AisSchedule
 from anchor.geo import num
 from anchor.settings import FRESH_S, log
 
@@ -103,8 +107,9 @@ class NmeaOut:
     """Sends the watch's active GPS once a second to TCP clients and as a UDP broadcast on the same port. The port and
     the on/off switch are read every second (settings nmea_out / nmea_out_port): a change moves or closes the server."""
 
-    def __init__(self, nav_now, on_event=None):
-        self.nav_now, self.on_event = nav_now, on_event
+    def __init__(self, nav_now, on_event=None, ais_now=None):
+        self.nav_now, self.on_event, self.ais_now = nav_now, on_event, ais_now   # ais_now() -> aisout.core_targets, or None when off
+        self.ais = AisSchedule(); self.ais_ships = None
         self.clients = set()                  # StreamWriters of the connected apps
         self.port, self.error, self.sent = None, None, 0
 
@@ -123,6 +128,7 @@ class NmeaOut:
         if not ok or len(self.clients) >= MAX_CLIENTS:
             writer.close(); return
         self.clients.add(writer); log.info("NMEA output: %s connected", peer[0])
+        self.ais = AisSchedule()                          # a new app gets every ship with its name at the next second
         try:
             while await reader.read(1024): pass          # output only: anything a client sends is thrown away
         except (ConnectionError, OSError): pass
@@ -167,7 +173,11 @@ class NmeaOut:
                 waited = 0
                 while on_now() and port_now() == port and (server or waited < 30):
                     if server:
-                        data = "".join(sentences(self.nav_now())).encode("ascii")
+                        out = sentences(self.nav_now())
+                        tg = self.ais_now() if self.ais_now else None
+                        self.ais_ships = None if tg is None else len(tg)
+                        if tg: out += self.ais.due(tg, time.time())
+                        data = "".join(out).encode("ascii")
                         if data: self.send(data, udp, port, udp_dest)
                     await asyncio.sleep(1 - time.time() % 1 + 0.05); waited += 1
             finally:

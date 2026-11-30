@@ -104,7 +104,7 @@ def main():
         if not a.no_ais: tasks.append(stream_loop(store, "ais", f"ws://{a.host}:8089" + AIS_PATH, None))
         if not a.no_nmea:
             watch.nmea_on = True; tasks.append(watch.netgps.run(a.bind, lambda: int(watch.settings["nmea_port"])))
-            watch.nmea_out = NmeaOut(lambda: watch.nav, on_event=lambda text, kind: watch.event(text, kind=kind))
+            watch.nmea_out = NmeaOut(lambda: watch.nav, on_event=lambda text, kind: watch.event(text, kind=kind), ais_now=watch.ais_out)
             tasks.append(watch.nmea_out.run(a.bind, lambda: bool(watch.settings["nmea_out"]), lambda: int(watch.settings["nmea_out_port"])))
         await asyncio.gather(*tasks)
     try: asyncio.run(run())

@@ -69,6 +69,7 @@ DEFAULTS = {
     "nmea_port": NET_GPS_PORT,  # network GPS (NMEA over UDP and TCP, e.g. GPS2IP) listens on this port
     "nmea_out": True,         # send the active GPS (position, COG, SOG, heading) as NMEA 0183 to apps on the LAN, e.g. Navionics
     "nmea_out_port": NMEA_OUT_PORT,  # ... as a TCP server and a UDP broadcast on this port (not the same as nmea_port)
+    "nmea_out_ais": True,     # ... with the AIS targets of the Core's own receiver (!AIVDM, aisout.py)
     # map colours (#rrggbb) per theme for the track, the anchor circle and the max swing; Night keeps its own reds
     "col_track_light": "#d1009a", "col_track_dark": "#ff3bd4",
     "col_limit_light": "#1b8a4b", "col_limit_dark": "#47c07a",

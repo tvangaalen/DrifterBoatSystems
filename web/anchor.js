@@ -27,6 +27,7 @@ const SET = [   // [key, label, hint, min, max, step, unit, group]; bools have n
   ["nfl_on_anchor", "Track to noforeignland.com when the anchor drops", "", , , , , "Other"],
   ["nmea_port", "NMEA port (phone GPS)", "Network GPS, e.g. GPS2IP, over UDP and TCP", 1024, 65535, 1, "", "GPS"],
   ["nmea_out", "NMEA output (e.g. Navionics)", "The GPS in use, with its COG, SOG and heading, to apps on the boat's network", , , , , "GPS"],
+  ["nmea_out_ais", "AIS on the NMEA output", "The ships of the Orca Core's own AIS receiver (not internet AIS), for the same apps", , , , , "GPS"],
   ["nmea_out_port", "NMEA output port", "TCP to the watch PC's address, and a UDP broadcast; not the NMEA port above", 1024, 65535, 1, "", "GPS"],
 ];
 const GPS_ST = {in_use: ["ok", "Active, in use"], in_use_hold: ["warn", "Active, in use, on hold (within 10 m)"], active: ["ok", "Active, standby"], hold: ["warn", "Active, on hold (within 10 m)"], raw: ["warn", "Active, own GNSS fix"],
@@ -493,7 +494,7 @@ function renderGps(s) {
       <div class="row col"><div class="u-d-flex u-jc-between u-gap-8"><span class="k">noforeignland.com</span><span class="v">${!nf.configured ? status(false, "", "", "nfl.json on the watch PC") : !s.settings.nfl_tracking && !s.settings.nfl_on_anchor ? "Off" : status(true, nf.sent_t ? `last position ${dayTime(nf.sent_t)}${nf.last_ok ? ` (${nf.last_count} points)` : ""}` : "ready", nf.last_error)}</span></div>
         <div class="btns"><button class="btn sec sm" data-act="nfl_send" type="button">Send now</button></div></div>
       <div class="row"><span class="k">Network GPS</span><span class="v">${!nm.on ? "Off on this server" : nm.error ? `<span class="badc">${esc(nm.error)}</span>` : nm.port ? `<span class="good">Listening</span><small>port ${nm.port}, UDP and TCP</small>` : "opening…"}</span></div>
-      <div class="row"><span class="k">NMEA output</span><span class="v">${!no.on ? "Off" : no.error ? `<span class="badc">${esc(no.error)}</span>` : no.port ? `<span class="good">${no.source ? "Sending" : "No GPS to send"}</span><small>port ${no.port}, TCP and UDP${no.source ? ` · ${esc(no.source)}${no.cog ? " + COG" : ""}${no.heading ? " + heading" : ""}` : ""} · ${(no.clients || []).length ? (no.clients || []).map(esc).join(", ") : "no TCP app connected"}</small>` : "opening…"}</span></div>
+      <div class="row"><span class="k">NMEA output</span><span class="v">${!no.on ? "Off" : no.error ? `<span class="badc">${esc(no.error)}</span>` : no.port ? `<span class="good">${no.source || no.ais ? "Sending" : "No GPS to send"}</span><small>port ${no.port}, TCP and UDP${no.source ? ` · ${esc(no.source)}${no.cog ? " + COG" : ""}${no.heading ? " + heading" : ""}` : ""}${no.ais != null ? ` · AIS: ${no.ais ? `${no.ais} ship${no.ais === 1 ? "" : "s"}` : "no ships"}` : ""} ·${(no.clients || []).length ? (no.clients || []).map(esc).join(", ") : "no TCP app connected"}</small>` : "opening…"}</span></div>
       <div class="row"><span class="k">Anchor watch</span><span class="v">v${esc(s.version)}<small>${(s.track_points || 0).toLocaleString("en-GB")} track points</small></span></div>
     </div></div>
     <div class="card pad" id="aCredits"><h3 class="u-m-0-0-6 u-fs-15">Credits</h3><ul class="u-m-0 u-pl-18 hint">

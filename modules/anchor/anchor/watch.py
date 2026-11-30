@@ -10,6 +10,7 @@ from anchor.ais import read_ais
 from anchor.chain import ChainFormula, chain_advice
 from anchor.geo import dist_bearing_m, offset
 from anchor.gps import NetGPS, position_sources, read_boat
+from anchor.aisout import core_targets
 from anchor.nmeaout import nav_values
 from anchor.settings import AIS_ALARM_AGE_S, BOOT_JITTER_S, CORE_INFO_S, DEFAULTS, DEFAULT_GPS, DIAG_S, FRESH_S, FROZEN_S, HOLD_LOG_S, HOLD_M, HOLD_MERGE_S, HOLD_NEAR_M, HOLD_SOON_S, NET_AWAY_M, ROUTE_KEYS, SETTING_LIMITS, SLOW_GPS, TRACK_EVERY_S, VERSION, log
 from anchor.tide import depth_window
@@ -438,6 +439,14 @@ class AnchorWatch:
     def net_gps_new(self, ip, src):
         self.event(f"Network GPS from {ip} (NMEA over the LAN) is source {src}"); self.dirty = True
 
+    def ais_out(self):
+        """The Core's AIS targets for the NMEA output (aisout.core_targets), or None while that is switched off. Called
+        once a second from the output's loop; never internet AIS, never My MMSI."""
+        if not self.settings["nmea_out_ais"]: return None
+        with self.store.lock: ais = dict(self.store.values["ais"])
+        nav = self.nav
+        return core_targets(ais, time.time(), str(self.settings["own_mmsi"]), (nav["lat"], nav["lon"]) if nav else None)
+
     def source_name(self, src):
         if src == CORE_SOURCE: return "254 (Orca Core 2)"
         ip = self.netgps.ip_of(src)
@@ -636,7 +645,8 @@ class AnchorWatch:
                    "nmea_out": {"on": self.nmea_out is not None and bool(self.settings["nmea_out"]), "port": self.nmea_out.port if self.nmea_out else None,
                                 "error": self.nmea_out.error if self.nmea_out else None, "clients": self.nmea_out.client_ips() if self.nmea_out else [],
                                 "source": self.source_name(self.nav["source"]) if self.nav else None,
-                                "heading": bool(self.nav and self.nav["heading"] is not None), "cog": bool(self.nav and self.nav["cog"] is not None)},
+                                "heading": bool(self.nav and self.nav["heading"] is not None), "cog": bool(self.nav and self.nav["cog"] is not None),
+                                "ais": self.nmea_out.ais_ships if self.nmea_out else None},
                    "track_points": len(self.track), "track_start": self.track[0][0] if self.track else None, "version": VERSION,
                    "gps_age": now - self.last_pos_t if self.last_pos_t else None}
             if a and pos:

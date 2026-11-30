@@ -456,6 +456,77 @@ class AnchorWatchTest(unittest.TestCase):
             w.close(); task.cancel()
         asyncio.run(go())
 
+    @staticmethod
+    def _unarmor(sentence):
+        return "".join(format(ord(c) - 48 if ord(c) - 48 < 40 else ord(c) - 56, "06b") for c in sentence.split(",")[5])
+
+    def test_ais_out_encodes_like_a_real_receiver(self):
+        from anchor import aisout
+        real = "!AIVDM,1,1,,B,177KQJ5000G?tO`K>RA1wUbN0TKH,0*5C"        # gpsd's AIVDM documentation example
+        b = self._unarmor(real)
+        u = lambda a, n: int(b[a:a + n], 2)
+        s = lambda a, n: u(a, n) - (1 << n) if u(a, n) >> (n - 1) else u(a, n)
+        self.assertEqual((u(0, 6), u(8, 30), s(89, 27) / 600000, s(61, 28) / 600000, u(116, 12), u(128, 9)), (1, 477553000, 47.582833333333333, -122.34583333333333, 510, 181))  # privacy: ok - gpsd's public example
+        t = {"mmsi": "477553000", "lat": s(89, 27) / 600000, "lon": s(61, 28) / 600000, "sog": 0.0, "cog": 51.0, "heading": 181}
+        (mine,) = aisout.position_report(t)
+        m = self._unarmor(mine)
+        for a, n in ((0, 6), (8, 30), (50, 10), (61, 28), (89, 27), (116, 12), (128, 9)): self.assertEqual(m[a:a + n], b[a:a + n], (a, n))
+        self.assertEqual(len(m), 168); self.assertTrue(mine.startswith("!AIVDM,1,1,,A,") and mine.endswith("\r\n"))
+        body = mine[1:mine.index("*")]; self.assertEqual(mine[mine.index("*") + 1:-2], aisout._checksum(body))
+        none = self._unarmor(aisout.position_report({**t, "sog": None, "cog": None, "heading": None})[0])
+        self.assertEqual((int(none[50:60], 2), int(none[116:128], 2), int(none[128:137], 2)), (1023, 3600, 511))   # not available
+        st = aisout.static_report({"mmsi": "244000001", "name": "Test boat é", "length": 12.3, "destination": "Ibiza"}, 13)
+        self.assertEqual([x.split(",")[1:4] for x in st], [["2", "1", "3"], ["2", "2", "3"]])
+        sb = "".join(self._unarmor(x) for x in st)[:424]
+        txt = lambda a: "".join(chr(v + 64 if v < 32 else v) for v in (int(sb[a + i:a + i + 6], 2) for i in range(0, 120, 6))).rstrip("@")
+        self.assertEqual((int(sb[0:6], 2), int(sb[8:38], 2), txt(112), txt(302), int(sb[240:249], 2)), (5, 244000001, "TEST BOAT ?", "IBIZA", 12))
+
+    def test_ais_out_only_the_cores_fresh_targets_never_us(self):
+        from anchor.aisout import core_targets
+        now = 1000.0
+
+        def tgt(mmsi, lat, lon, t=now - 5, **f):
+            d = {f"ais.x.{mmsi}.position.latitude": (lat, t), f"ais.x.{mmsi}.position.longitude": (lon, t)}
+            d.update({f"ais.x.{mmsi}.position.{k}": (v, t) for k, v in f.items()}); return d
+        ais = {**tgt("111111111", LAT + 0.01, LON, SOG=2.0, COG=math.radians(90), headingTrue=math.radians(95), name="ONE ", length=30.0),
+               **tgt("222222222", LAT, LON + 0.00001),                      # within 10 m: ourselves while My MMSI is not set
+               **tgt("333333333", LAT + 0.02, LON, t=now - 400),            # too old
+               **tgt("444444444", LAT + 0.03, LON, headingTrue=7.0)}        # heading 511 in AIS: not available
+        got = {t["mmsi"]: t for t in core_targets(ais, now, "", (LAT, LON))}
+        self.assertEqual(sorted(got), ["111111111", "444444444"])
+        one = got["111111111"]
+        self.assertAlmostEqual(one["sog"], 2.0 * 1.943844, 3); self.assertAlmostEqual(one["cog"], 90.0); self.assertEqual((one["heading"], one["name"], one["length"]), (95, "ONE", 30.0))
+        self.assertIsNone(got["444444444"]["heading"])
+        self.assertEqual(sorted(t["mmsi"] for t in core_targets(ais, now, "222222222", (LAT, LON))), ["111111111", "444444444"])   # My MMSI: never
+        self.assertEqual(sorted(t["mmsi"] for t in core_targets(ais, now, "999999999", (LAT, LON))), ["111111111", "222222222", "444444444"])
+
+    def test_ais_out_schedule(self):
+        from anchor.aisout import AisSchedule
+        sc = AisSchedule(); t = {"mmsi": "111111111", "t": 100.0, "lat": LAT, "lon": LON, "sog": 1.0, "cog": 10.0, "heading": None,
+                                 "name": "ONE", "length": None, "destination": ""}
+        self.assertEqual(len(sc.due([t], 100.0)), 3)                       # position + the two parts of the static report
+        self.assertEqual(sc.due([t], 105.0), [])                           # nothing new
+        self.assertEqual(len(sc.due([{**t, "t": 106.0}], 106.0)), 1)       # a new position report from the ship: sent
+        self.assertEqual(len(sc.due([t], 116.0)), 1)                       # the position again after 10 s
+        self.assertEqual(len(sc.due([t], 161.0)), 3)                       # and the static report after 60 s
+        sc.due([], 170.0); self.assertEqual(sc.pos_sent, {})                # gone: forgotten
+
+    def test_nmea_out_sends_ais_also_without_our_own_gps(self):
+        from anchor.nmeaout import NmeaOut
+        tg = [{"mmsi": "111111111", "t": time.time(), "lat": LAT, "lon": LON, "sog": None, "cog": None, "heading": None, "name": "", "length": None, "destination": ""}]
+        out = NmeaOut(lambda: None, ais_now=lambda: tg)
+
+        async def go():
+            task = asyncio.create_task(out.run("127.0.0.1", lambda: True, lambda: 47121))
+            await asyncio.sleep(0.3)
+            r, w = await asyncio.open_connection("127.0.0.1", 47121)
+            line = await asyncio.wait_for(r.readline(), 3)                      # a new app gets the ship at once, not 10 s later
+            self.assertTrue(line.startswith(b"!AIVDM,1,1,,A,1")); self.assertEqual(out.ais_ships, 1)
+            w.close(); task.cancel()
+        asyncio.run(go())
+        self.w.settings["nmea_out_ais"] = False; self.assertIsNone(self.w.ais_out())
+        self.w.settings["nmea_out_ais"] = True; self.assertEqual(self.w.ais_out(), [])
+
     def test_nmea_listener_moves_with_the_port_setting(self):
         n = self.w.netgps; port = {"p": 47110}
 
