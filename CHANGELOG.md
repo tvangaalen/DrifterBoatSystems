@@ -25,6 +25,8 @@
 - Overview: the Energy tile's Charger box turns green with a plug while shore power is connected
 - Anchor watch NMEA output: Connections counts the apps per device (two apps on one iPad show as x2); several apps at
   once now covered by a test
+- Anchor watch NMEA output: also the AIS ships of the Orca Core's own receiver (!AIVDM position and static reports;
+  setting AIS on the NMEA output, on by default)
 
 ## 1.4
 

@@ -137,6 +137,15 @@ eight TCP connections at a time, all at once, each getting every sentence (the U
 *GPS & links > Connections > NMEA output* shows the source sent, whether COG and heading are in it, and the apps
 connected over TCP per device (`192.168.1.20 ×2` for two apps on one device).
 
+**AIS** (setting *AIS on the NMEA output*, on by default): the ships of the Orca Core 2's own AIS receiver go out on
+the same port as `!AIVDM` (`anchor/aisout.py`), also when there is no GPS to send. The Core only gives decoded
+targets, so they are encoded again: a type 1 position report (position, SOG, COG, true heading) at most every 10 s
+and at once when the ship reports a new position, and a type 5 report (name, length, destination) every 60 s. What
+the Core does not report (navigation status, rate of turn, ship type, call sign, the antenna's place) goes out as
+"not available", never guessed. A ship whose last position is older than 6 minutes is left out. Never internet AIS
+and never My MMSI (without a My MMSI, a ship within 10 m of the boat is taken to be the boat itself). An app that
+connects gets every ship with its name at the next second. *Connections* shows how many ships are sent.
+
 In Navionics Boating: add an NMEA source with the watch PC's address (e.g. 192.168.1.166), port 10111, TCP (or UDP
 for the broadcast). `add_firewall_rule.cmd` opens TCP 10111; run it again after changing the port there too.
 
