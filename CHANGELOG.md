@@ -23,6 +23,8 @@
 - Batteries: the % in the meters' pill is readable in light mode again (a card's grey small text was winning over the
   pill's colour)
 - Overview: the Energy tile's Charger box turns green with a plug while shore power is connected
+- Anchor watch NMEA output: Connections counts the apps per device (two apps on one iPad show as x2); several apps at
+  once now covered by a test
 
 ## 1.4
 

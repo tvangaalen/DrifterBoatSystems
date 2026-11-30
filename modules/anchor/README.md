@@ -133,8 +133,9 @@ GPS nothing is sent, so the app falls back to its own GPS instead of showing an 
 It goes out two ways on port **10111** (Settings > GPS sources: *NMEA output*, *NMEA output port*; the port must
 differ from the network GPS's): a TCP server on the watch PC's LAN address and a UDP broadcast on the LAN. It is
 output only: what an app sends is ignored, nothing reaches the Core or the NMEA 2000 network. Private-LAN apps only,
-eight at a time. *GPS & links > Connections > NMEA output* shows the source sent, whether COG and heading are in it,
-and the apps connected over TCP.
+eight TCP connections at a time, all at once, each getting every sentence (the UDP broadcast has no limit).
+*GPS & links > Connections > NMEA output* shows the source sent, whether COG and heading are in it, and the apps
+connected over TCP per device (`192.168.1.20 ×2` for two apps on one device).
 
 In Navionics Boating: add an NMEA source with the watch PC's address (e.g. 192.168.1.166), port 10111, TCP (or UDP
 for the broadcast). `add_firewall_rule.cmd` opens TCP 10111; run it again after changing the port there too.
