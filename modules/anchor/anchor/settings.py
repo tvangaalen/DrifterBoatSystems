@@ -21,6 +21,7 @@ BOOT_JITTER_S = 120     # boot times this close are the same boot (uptime and cl
 NET_SRC_BASE = 300      # network GPS senders (NMEA over the LAN, e.g. GPS2IP) are numbered from here (NMEA 2000 ends at 254)
 NET_MAX_AGE_S = 30      # a network GPS sentence whose own GPS time is further off than this is not used (stored, re-sent)
 NET_GPS_PORT = 10110    # the usual NMEA 0183 over IP port (default of the nmea_port setting)
+NMEA_OUT_PORT = 10111   # NMEA 0183 output of the active GPS, e.g. for Navionics (default of the nmea_out_port setting)
 NET_AWAY_M = 100        # a network GPS this far from every other active GPS is not used: the phone has left the boat?
 # receivers that are slow by design get more time before they count as frozen (matched on the model name)
 SLOW_GPS = {"ZG100": 100}  # B&G ZG100: a new position every ~40 s at rest, gaps up to 81 s (recordings 2026-10-27/28)
@@ -66,6 +67,8 @@ DEFAULTS = {
     "draught": 0.0,           # m, keel below the waterline; 0 = off. Shows the clearance under the keel
     "transducer_depth": 0.0,  # m, transducer below the waterline, used when the sounder does not report it
     "nmea_port": NET_GPS_PORT,  # network GPS (NMEA over UDP and TCP, e.g. GPS2IP) listens on this port
+    "nmea_out": True,         # send the active GPS (position, COG, SOG, heading) as NMEA 0183 to apps on the LAN, e.g. Navionics
+    "nmea_out_port": NMEA_OUT_PORT,  # ... as a TCP server and a UDP broadcast on this port (not the same as nmea_port)
     # map colours (#rrggbb) per theme for the track, the anchor circle and the max swing; Night keeps its own reds
     "col_track_light": "#d1009a", "col_track_dark": "#ff3bd4",
     "col_limit_light": "#1b8a4b", "col_limit_dark": "#47c07a",
@@ -74,4 +77,5 @@ DEFAULTS = {
 SETTING_LIMITS = {"default_radius": (5, 2000), "confirm_s": (0, 600), "gps_timeout_s": (5, 600), "core_timeout_s": (5, 600),
                   "min_depth": (0, 500), "max_wind_kn": (0, 150), "bow_offset": (-50, 50), "track_hours": (1, 72),
                   "alive_minutes": (0, 1440), "bow_height": (0, 10), "loa": (0, 100), "min_ais_dist": (0, 2000),
-                  "draught": (0, 10), "transducer_depth": (0, 5), "nmea_port": (1024, 65535)}
+                  "draught": (0, 10), "transducer_depth": (0, 5), "nmea_port": (1024, 65535),
+                  "nmea_out_port": (1024, 65535)}

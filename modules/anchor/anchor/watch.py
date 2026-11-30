@@ -10,6 +10,7 @@ from anchor.ais import read_ais
 from anchor.chain import ChainFormula, chain_advice
 from anchor.geo import dist_bearing_m, offset
 from anchor.gps import NetGPS, position_sources, read_boat
+from anchor.nmeaout import nav_values
 from anchor.settings import AIS_ALARM_AGE_S, BOOT_JITTER_S, CORE_INFO_S, DEFAULTS, DEFAULT_GPS, DIAG_S, FRESH_S, FROZEN_S, HOLD_LOG_S, HOLD_M, HOLD_MERGE_S, HOLD_NEAR_M, HOLD_SOON_S, NET_AWAY_M, ROUTE_KEYS, SETTING_LIMITS, SLOW_GPS, TRACK_EVERY_S, VERSION, log
 from anchor.tide import depth_window
 
@@ -63,6 +64,8 @@ class AnchorWatch:
         self.addr_names = {}               # N2K address -> 64-bit NAME, copied from the Store once a tick (the stream thread updates it)
         self.away = set()                  # network GPS far from every other active GPS: not used
         self.nmea_on = False               # network GPS listener running (off with --no-nmea, e.g. test servers)
+        self.nav = None                    # the active GPS's position, COG, SOG and heading for the NMEA output (nav_values)
+        self.nmea_out = None               # the NmeaOut sender (None with --no-nmea, e.g. test servers)
         self.netgps = NetGPS(store, on_event=lambda text, kind: self.event(text, kind=kind), on_new=self.net_gps_new)
         self.core_down_since = None
         self.started = time.time()
@@ -200,6 +203,7 @@ class AnchorWatch:
             self.frozen, self.raw, self.hold, self.hold_soon, self.away = frozen, raw, hold, soon, away
             boat = read_boat(sensors, now, prefs, frozen | away, float(s["transducer_depth"]), raw, soon); self.boat = boat; pos = boat["pos"]
             if pos: pos["hold"] = pos["source"] in soon
+            self.nav = nav_values(sensors, now, pos)
             if boat["depth"] is not None:
                 if not self.last_depth or now - self.last_depth["t"] >= 60: self.dirty = True       # persisted about once a minute
                 self.last_depth = {"d": boat["depth"], "t": now, "lat": pos["lat"] if pos else None, "lon": pos["lon"] if pos else None}
@@ -503,12 +507,13 @@ class AnchorWatch:
                     elif k.startswith("col_"):
                         v = str(v).strip().lower()
                         if not re.fullmatch(r"#[0-9a-f]{6}", v): raise ValueError("A map colour must be #rrggbb")
-                    elif k == "nmea_port":
+                    elif k in ("nmea_port", "nmea_out_port"):
+                        what = "NMEA port" if k == "nmea_port" else "NMEA output port"
                         try: f = float(v); v = int(f)
-                        except (TypeError, ValueError, OverflowError): raise ValueError("NMEA port must be a whole number") from None
-                        if f != v: raise ValueError("NMEA port must be a whole number")
+                        except (TypeError, ValueError, OverflowError): raise ValueError(f"{what} must be a whole number") from None
+                        if f != v: raise ValueError(f"{what} must be a whole number")
                         lo, hi = SETTING_LIMITS[k]
-                        if not lo <= v <= hi: raise ValueError(f"NMEA port must be between {lo} and {hi}")
+                        if not lo <= v <= hi: raise ValueError(f"{what} must be between {lo} and {hi}")
                     elif k == "gps_sources":
                         # addresses or devices (n<NAME>); an address whose device is known is stored as that device
                         v_ = []
@@ -522,6 +527,8 @@ class AnchorWatch:
                         lo, hi = SETTING_LIMITS[k]; v = float(v)
                         if not (math.isfinite(v) and lo <= v <= hi): raise ValueError(f"{k} must be between {lo} and {hi}")
                     new[k] = v
+                if new.get("nmea_port", self.settings["nmea_port"]) == new.get("nmea_out_port", self.settings["nmea_out_port"]):
+                    raise ValueError("The NMEA output port must differ from the NMEA port of the network GPS")
                 # the page sends every field on Save: only real changes are applied, logged and acted on
                 changed = {k: v for k, v in new.items() if v != self.settings[k]}
                 if changed:
@@ -626,6 +633,10 @@ class AnchorWatch:
                            "last_error": self.nfl.last_error if self.nfl else None,
                            "sent_t": (self.nfl.sent or {}).get("t") if self.nfl else None},
                    "nmea": {"on": self.nmea_on, "port": self.netgps.port, "error": self.netgps.error},
+                   "nmea_out": {"on": self.nmea_out is not None and bool(self.settings["nmea_out"]), "port": self.nmea_out.port if self.nmea_out else None,
+                                "error": self.nmea_out.error if self.nmea_out else None, "clients": self.nmea_out.client_ips() if self.nmea_out else [],
+                                "source": self.source_name(self.nav["source"]) if self.nav else None,
+                                "heading": bool(self.nav and self.nav["heading"] is not None), "cog": bool(self.nav and self.nav["cog"] is not None)},
                    "track_points": len(self.track), "track_start": self.track[0][0] if self.track else None, "version": VERSION,
                    "gps_age": now - self.last_pos_t if self.last_pos_t else None}
             if a and pos:

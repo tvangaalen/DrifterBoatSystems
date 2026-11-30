@@ -1,4 +1,5 @@
-"""GPS: the position sources with their frozen/hold rules (read_boat) and network GPS over NMEA 0183 (NetGPS)."""
+"""GPS: the position sources with their frozen/hold rules (read_boat) and network GPS over NMEA 0183 (NetGPS).
+NetGPS also keeps an RMC's SOG and COG, so a phone in use as the active GPS has them in the NMEA output too."""
 import asyncio, ipaddress, threading, time
 from datetime import datetime, timezone
 from orca_reader import KN, RAD
@@ -122,7 +123,8 @@ class NetGPS:
         try:
             if kind == "RMC" and len(f) >= 10:
                 return {"type": kind, "hms": f[1], "valid": f[2] == "A", "lat": coord(f[3], f[4], 2), "lon": coord(f[5], f[6], 3),
-                        "date": f[9], "sats": None, "hdop": None}
+                        "date": f[9], "sats": None, "hdop": None,
+                        "sog": float(f[7]) if f[7] else None, "cog": float(f[8]) if f[8] else None}   # knots, degrees true
             if kind == "GGA" and len(f) >= 9:
                 return {"type": kind, "hms": f[1], "valid": f[6] not in ("", "0"), "lat": coord(f[2], f[3], 2), "lon": coord(f[4], f[5], 3),
                         "date": None, "sats": int(f[7]) if f[7] else None, "hdop": float(f[8]) if f[8] else None}
@@ -171,6 +173,9 @@ class NetGPS:
                 vals[f"navigation.position.{src}.latitude"] = p["lat"]; vals[f"navigation.position.{src}.longitude"] = p["lon"]
             if p["sats"] is not None: vals[f"navigation.gnss.{src}.satellites"] = p["sats"]
             if p["hdop"] is not None: vals[f"navigation.gnss.{src}.HDOP"] = p["hdop"]
+            if p["valid"] and p.get("sog") is not None: vals[f"navigation.cogsog.{src}.speed"] = p["sog"] / KN       # SI, like the Core
+            if p["valid"] and p.get("cog") is not None:
+                vals[f"navigation.cogsog.{src}.course"] = p["cog"] / RAD; vals[f"navigation.cogsog.{src}.headingReference"] = 0
             with self.store.lock:
                 for k, v in vals.items(): self.store.values["sensors"][k] = (v, now)
             used += 1

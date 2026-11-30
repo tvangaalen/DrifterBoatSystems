@@ -26,6 +26,9 @@ class Checks(unittest.TestCase):
         self.assertEqual(self.failed(V.check_anchor(state)), [])
         state.update(core={"connected": False, "last_error": "timeout"}, alarms=[{"text": "Anchor drag"}])
         self.assertEqual(self.failed(V.check_anchor(state)), ["Orca Core connected: timeout", "ALARM: Anchor drag"])
+        state.update(core={"connected": True}, alarms=[], nmea_out={"on": True, "port": None, "error": "port 10111 could not be opened: in use"})
+        self.assertEqual(self.failed(V.check_anchor(state)), ["NMEA output: port 10111 could not be opened: in use"])
+        state.update(nmea_out={"on": False, "port": None, "error": None}); self.assertEqual(self.failed(V.check_anchor(state)), [])
 
     def test_guard_and_washer(self):
         self.assertEqual(self.failed(V.check_guard({"router_ok": True, "camera": {"online": True, "battery": 90}})), [])

@@ -357,9 +357,97 @@ class AnchorWatchTest(unittest.TestCase):
 
     def test_nmea_port_setting(self):
         self.assertEqual(self.w.settings["nmea_port"], 10110)
-        self.w.command({"action": "settings", "settings": {"nmea_port": "10111"}}); self.assertEqual(self.w.settings["nmea_port"], 10111)
+        self.w.command({"action": "settings", "settings": {"nmea_port": "10112"}}); self.assertEqual(self.w.settings["nmea_port"], 10112)
         for bad in (80, 70000, "abc", 10110.5):
             with self.assertRaises(ValueError): self.w.command({"action": "settings", "settings": {"nmea_port": bad}})
+        with self.assertRaises(ValueError): self.w.command({"action": "settings", "settings": {"nmea_port": 10111}})   # the output's port
+
+    # ---- NMEA 0183 output of the active GPS (anchor/nmeaout.py)
+
+    def test_nmea_out_settings(self):
+        self.assertEqual((self.w.settings["nmea_out"], self.w.settings["nmea_out_port"]), (True, 10111))
+        self.w.command({"action": "settings", "settings": {"nmea_out": False, "nmea_out_port": "2000"}})
+        self.assertEqual((self.w.settings["nmea_out"], self.w.settings["nmea_out_port"]), (False, 2000))
+        for bad in (80, 70000, "abc", 2000.5, 10110):           # 10110: the network GPS listens there
+            with self.assertRaises(ValueError): self.w.command({"action": "settings", "settings": {"nmea_out_port": bad}})
+        self.w.command({"action": "settings", "settings": {"nmea_port": 2001, "nmea_out_port": 10110}})   # swapped in one save: fine
+        self.assertEqual(self.w.state()["nmea_out"]["on"], False)                         # no sender on a test instance
+
+    @staticmethod
+    def parsed(lines):
+        """sentence formatter -> fields, each checksum checked"""
+        out = {}
+        for line in lines:
+            assert line.startswith("$") and line.endswith("\r\n"), line
+            body, _, ck = line[1:-2].partition("*"); x = 0
+            for ch in body: x ^= ord(ch)
+            assert f"{x:02X}" == ck, line
+            out[body.split(",")[0]] = body.split(",")
+        return out
+
+    def test_nmea_out_sends_the_active_gps_with_its_own_cog(self):
+        from anchor.nmeaout import sentences
+        lat, lon = offset(LAT, LON, 45, 20)
+        for _ in range(3):
+            self.s.put(navigation__cogsog__4__course=math.radians(123.4), navigation__cogsog__4__speed=2.0, navigation__cogsog__4__headingReference=0,
+                       navigation__cogsog__254__course=math.radians(10), navigation__gnss__4__satellites=9, navigation__gnss__4__HDOP=0.8)
+            self.s.run(1, lat=lat, lon=lon)
+        nav = self.w.nav; self.assertEqual(nav["source"], "4")
+        self.assertAlmostEqual(nav["cog"], 123.4, places=3); self.assertAlmostEqual(nav["sog"], 2.0 * 3600 / 1852, places=3)
+        self.assertIsNone(nav["heading"])                  # the heading is the Core's (254), not the active GPS's: not sent
+        f = self.parsed(sentences(nav)); self.assertEqual(sorted(f), ["GPGGA", "GPRMC", "GPVTG"])
+        self.assertEqual(f["GPRMC"][2], "A"); self.assertEqual(f["GPRMC"][7:9], ["3.89", "123.4"])
+        self.assertEqual(f["GPGGA"][6:9], ["1", "09", "0.8"]); self.assertEqual(f["GPVTG"][1:3], ["123.4", "T"])
+        p = self.w.netgps.parse("".join(sentences(nav)).splitlines()[0])        # the RMC reads back as the same position
+        self.assertAlmostEqual(p["lat"], nav["lat"], places=5); self.assertAlmostEqual(p["lon"], nav["lon"], places=5)
+
+    def test_nmea_out_core_active_sends_heading_and_cog(self):
+        from anchor.nmeaout import sentences
+        self.w.command({"action": "settings", "settings": {"gps_sources": "254"}})
+        for i in range(15):                                # the Core moving, receiver 4 gone stale
+            self.s.put(navigation__cogsog__254__course=math.radians(200), navigation__cogsog__254__speed=3.0, navigation__cogsog__254__headingReference=0,
+                       navigation__heading__254__variation=math.radians(-2.0), navigation__motion__254__stationary=0)
+            lat, lon = offset(LAT, LON, 200, 3 * i)
+            self.s.run(1, lat=lat, lon=lon, src="254", heading_deg=190.0, frozen=False)
+        nav = self.w.nav; self.assertEqual(nav["source"], "254")
+        f = self.parsed(sentences(nav)); self.assertEqual(sorted(f), ["GPGGA", "GPRMC", "GPVTG", "IIHDG", "IIHDT"])
+        self.assertEqual(f["IIHDT"][1:3], ["190.0", "T"]); self.assertEqual(f["IIHDG"][1], "192.0"); self.assertEqual(f["IIHDG"][4:6], ["2.0", "W"])
+        self.assertEqual(f["GPRMC"][8], "200.0"); self.assertEqual(f["GPRMC"][10:12], ["2.0", "W"]); self.assertEqual(f["GPVTG"][3], "202.0")
+        self.s.put(navigation__heading__254__reference=1); self.w.tick(self.s.t)   # a magnetic heading: true = magnetic + variation
+        self.assertAlmostEqual(self.w.nav["heading"], 188.0, places=3); self.assertAlmostEqual(self.w.nav["heading_mag"], 190.0, places=3)
+
+    def test_nmea_out_sends_nothing_without_a_usable_gps(self):
+        from anchor.nmeaout import sentences
+        self.s.t += 30; self.w.tick(self.s.t)              # every position stale
+        self.assertIsNone(self.w.boat["pos"]); self.assertIsNone(self.w.nav); self.assertEqual(sentences(self.w.nav), [])
+
+    def test_network_gps_keeps_rmc_sog_and_cog(self):
+        u = datetime.fromtimestamp(self.s.t, timezone.utc)
+        body = f"GPRMC,{u:%H%M%S}.00,A,3900.0000,N,00130.0000,E,4.5,87.5,{u:%d%m%y},,"
+        x = 0
+        for ch in body: x ^= ord(ch)
+        self.assertEqual(self.w.netgps.feed("192.168.1.107", f"${body}*{x:02X}\r\n", self.s.t), 1)
+        v = self.s.store.values["sensors"]
+        self.assertAlmostEqual(v["navigation.cogsog.300.course"][0], math.radians(87.5)); self.assertAlmostEqual(v["navigation.cogsog.300.speed"][0], 4.5 * 1852 / 3600)
+
+    def test_nmea_out_tcp_server(self):
+        from anchor.nmeaout import NmeaOut
+        nav = {"t": time.time(), "lat": LAT, "lon": LON, "source": "4", "sats": 8, "hdop": 1.0, "quality": 1, "sog": 1.0, "cog": 90.0,
+               "heading": None, "heading_mag": None, "variation": None}
+        out = NmeaOut(lambda: nav); on = {"v": True}
+
+        async def go():
+            task = asyncio.create_task(out.run("127.0.0.1", lambda: on["v"], lambda: 47120))
+            await asyncio.sleep(0.3); self.assertEqual(out.port, 47120)
+            r, w = await asyncio.open_connection("127.0.0.1", 47120)
+            w.write(b"$GPXXX,ignored*00\r\n"); await w.drain()                     # whatever a client sends is ignored
+            lines = [await asyncio.wait_for(r.readline(), 3) for _ in range(3)]
+            self.assertEqual([x[:6] for x in lines], [b"$GPRMC", b"$GPGGA", b"$GPVTG"]); self.assertEqual(out.client_ips(), ["127.0.0.1"])
+            on["v"] = False; await asyncio.sleep(1.5)                               # switched off: server and clients closed
+            self.assertIsNone(out.port); self.assertEqual(out.clients, set())
+            await asyncio.wait_for(r.read(), 3)                                    # the connection ends (EOF, no timeout)
+            w.close(); task.cancel()
+        asyncio.run(go())
 
     def test_nmea_listener_moves_with_the_port_setting(self):
         n = self.w.netgps; port = {"p": 47110}

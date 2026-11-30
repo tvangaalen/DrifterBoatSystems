@@ -26,6 +26,8 @@ const SET = [   // [key, label, hint, min, max, step, unit, group]; bools have n
   ["nfl_tracking", "Position to noforeignland.com", "Every 10 min under way, once a day at anchor", , , , , "Other"],
   ["nfl_on_anchor", "Track to noforeignland.com when the anchor drops", "", , , , , "Other"],
   ["nmea_port", "NMEA port (phone GPS)", "Network GPS, e.g. GPS2IP, over UDP and TCP", 1024, 65535, 1, "", "GPS"],
+  ["nmea_out", "NMEA output (e.g. Navionics)", "The GPS in use, with its COG, SOG and heading, to apps on the boat's network", , , , , "GPS"],
+  ["nmea_out_port", "NMEA output port", "TCP to the watch PC's address, and a UDP broadcast; not the NMEA port above", 1024, 65535, 1, "", "GPS"],
 ];
 const GPS_ST = {in_use: ["ok", "Active, in use"], in_use_hold: ["warn", "Active, in use, on hold (within 10 m)"], active: ["ok", "Active, standby"], hold: ["warn", "Active, on hold (within 10 m)"], raw: ["warn", "Active, own GNSS fix"],
   frozen: ["bad", "Frozen, skipped"], away: ["bad", "Far from the other GPS, skipped (off the boat?)"], inactive: ["", "Not active"], never: ["", "Never seen"]};
@@ -462,7 +464,7 @@ function renderGps(s) {
   const held = r => r.status === "in_use" && pos && pos.hold && String(pos.source) === String(r.addr);   // in use outranks hold in the server's row status
   const del = s.gps_deleted || [];
   const status = (on, ok, bad, note) => !on ? `<span class="warnc">Not set up</span><small>${note}</small>` : bad ? `<span class="badc">Problem</span><small>${esc(bad)}</small>` : `<span class="good">OK</span><small>${ok}</small>`;
-  const ps = s.push || {}, al = s.alive || {}, na = s.net_ais || {}, nf = s.nfl || {}, nm = s.nmea || {}, mins = +s.settings.alive_minutes;
+  const ps = s.push || {}, al = s.alive || {}, na = s.net_ais || {}, nf = s.nfl || {}, nm = s.nmea || {}, no = s.nmea_out || {}, mins = +s.settings.alive_minutes;
   $("aGps").innerHTML = `<div class="grid g2"><div class="stack">
     <div class="card"><div class="hd">${icon("anchor")}<h3>GPS sources</h3><button class="btn ghost sm" type="button" id="aGpsDefault">Default order</button></div>
       <div class="rows"><div class="row"><span class="hint">${use ? `In use: <b>${esc(use.name)}</b>${held(use) ? ' <span class="badge warn">hold</span>' : ""}${use.sats ? " · " + use.sats + " sats" : ""}${use.hdop != null ? " · HDOP " + use.hdop : ""}` : '<span class="badc">No usable GPS</span>'} · tried from top to bottom; changes are saved at once</span></div>
@@ -491,6 +493,7 @@ function renderGps(s) {
       <div class="row col"><div class="u-d-flex u-jc-between u-gap-8"><span class="k">noforeignland.com</span><span class="v">${!nf.configured ? status(false, "", "", "nfl.json on the watch PC") : !s.settings.nfl_tracking && !s.settings.nfl_on_anchor ? "Off" : status(true, nf.sent_t ? `last position ${dayTime(nf.sent_t)}${nf.last_ok ? ` (${nf.last_count} points)` : ""}` : "ready", nf.last_error)}</span></div>
         <div class="btns"><button class="btn sec sm" data-act="nfl_send" type="button">Send now</button></div></div>
       <div class="row"><span class="k">Network GPS</span><span class="v">${!nm.on ? "Off on this server" : nm.error ? `<span class="badc">${esc(nm.error)}</span>` : nm.port ? `<span class="good">Listening</span><small>port ${nm.port}, UDP and TCP</small>` : "opening…"}</span></div>
+      <div class="row"><span class="k">NMEA output</span><span class="v">${!no.on ? "Off" : no.error ? `<span class="badc">${esc(no.error)}</span>` : no.port ? `<span class="good">${no.source ? "Sending" : "No GPS to send"}</span><small>port ${no.port}, TCP and UDP${no.source ? ` · ${esc(no.source)}${no.cog ? " + COG" : ""}${no.heading ? " + heading" : ""}` : ""} · ${(no.clients || []).length ? (no.clients || []).map(esc).join(", ") : "no TCP app connected"}</small>` : "opening…"}</span></div>
       <div class="row"><span class="k">Anchor watch</span><span class="v">v${esc(s.version)}<small>${(s.track_points || 0).toLocaleString("en-GB")} track points</small></span></div>
     </div></div>
     <div class="card pad" id="aCredits"><h3 class="u-m-0-0-6 u-fs-15">Credits</h3><ul class="u-m-0 u-pl-18 hint">

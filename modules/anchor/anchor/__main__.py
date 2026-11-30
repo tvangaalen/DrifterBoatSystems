@@ -1,6 +1,7 @@
 """python -m anchor: the anchor watch (read-only on the Orca Core). Started by drifterd with DRIFTER_TOKEN and the data
 paths of modules.json; the API listens on 127.0.0.1 (plain HTTP, only the Drifter gateway calls it), network GPS (NMEA)
-on --bind, the boat LAN address. The asyncio data loops run in the main thread, the API in its own."""
+on --bind, the boat LAN address, and so does the NMEA 0183 output of the active GPS (TCP server and UDP broadcast, e.g.
+for Navionics). The asyncio data loops run in the main thread, the API in its own."""
 import argparse, asyncio, socket, threading, time
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from anchor.ais import InternetAIS
 from anchor.alerts import Pushover, StillAlive
 from anchor.api import create_app
 from anchor.nfl import NoForeignLand
+from anchor.nmeaout import NmeaOut
 from anchor.settings import VERSION, log
 from anchor.tide import TideFeed
 from anchor.tiles import TileCache
@@ -65,7 +67,8 @@ def main():
     ap.add_argument("--nfl", default=str(HERE / "nfl.json"), help="noforeignland.com boat tracking keys (see nfl.example.json)")
     ap.add_argument("--recordings", default=str(HERE / "recordings"), help="folder for the GPS diagnostics (held GPS, Core GPS log)")
     ap.add_argument("--no-nmea", action="store_true",
-                    help="do not listen for network GPS (NMEA 0183 over UDP/TCP, e.g. GPS2IP); the port is a setting on the page")
+                    help="no NMEA 0183 on the LAN: neither the network GPS listener (e.g. GPS2IP) nor the output of the active GPS "
+                         "(e.g. for Navionics); the ports are settings on the page")
     ap.add_argument("--tide-cache", default=str(HERE / "tide_cache.json"), help="local copy of the tide forecast (works offline)")
     a = ap.parse_args()
     if a.bind == "auto": a.bind = lan_address()
@@ -101,6 +104,8 @@ def main():
         if not a.no_ais: tasks.append(stream_loop(store, "ais", f"ws://{a.host}:8089" + AIS_PATH, None))
         if not a.no_nmea:
             watch.nmea_on = True; tasks.append(watch.netgps.run(a.bind, lambda: int(watch.settings["nmea_port"])))
+            watch.nmea_out = NmeaOut(lambda: watch.nav, on_event=lambda text, kind: watch.event(text, kind=kind))
+            tasks.append(watch.nmea_out.run(a.bind, lambda: bool(watch.settings["nmea_out"]), lambda: int(watch.settings["nmea_out_port"])))
         await asyncio.gather(*tasks)
     try: asyncio.run(run())
     except KeyboardInterrupt: pass

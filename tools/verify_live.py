@@ -33,9 +33,11 @@ def check_energy(bms: dict, energy: dict) -> list:
 
 def check_anchor(state: dict) -> list:
     core, nmea, push, alive = (state.get(k) or {} for k in ("core", "nmea", "push", "alive"))
-    alarms = state.get("alarms") or []
+    alarms = state.get("alarms") or []; out = state.get("nmea_out") or {}
     return [need(core.get("connected"), f"Orca Core connected{'' if core.get('connected') else ': ' + str(core.get('last_error'))}"),
             need(nmea.get("on") and not nmea.get("error"), f"network GPS (NMEA) on :{nmea.get('port')}"),
+            need(not out.get("on") or (out.get("port") and not out.get("error")),
+                 f"NMEA output on :{out.get('port')}" if out.get("on") and not out.get("error") else f"NMEA output: {out.get('error') or 'off'}"),
             need(push.get("configured"), "Pushover configured"), need(alive.get("configured"), "still-alive configured"),
             need(not alarms, "no anchor alarm" if not alarms else "ALARM: " + ", ".join(a.get("text", "?") for a in alarms))]
 
