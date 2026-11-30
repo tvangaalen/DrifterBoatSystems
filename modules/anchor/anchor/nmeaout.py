@@ -108,7 +108,13 @@ class NmeaOut:
         self.clients = set()                  # StreamWriters of the connected apps
         self.port, self.error, self.sent = None, None, 0
 
-    def client_ips(self): return sorted({w.get_extra_info("peername")[0] for w in self.clients if w.get_extra_info("peername")})
+    def client_ips(self):
+        """The connected apps per device: its address, with how many when one device has more than one app connected."""
+        n = {}
+        for w in self.clients:
+            p = w.get_extra_info("peername")
+            if p: n[p[0]] = n.get(p[0], 0) + 1
+        return [ip if k == 1 else f"{ip} ×{k}" for ip, k in sorted(n.items())]
 
     async def _client(self, reader, writer):
         peer = writer.get_extra_info("peername") or ("?",)

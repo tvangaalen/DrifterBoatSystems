@@ -443,6 +443,13 @@ class AnchorWatchTest(unittest.TestCase):
             w.write(b"$GPXXX,ignored*00\r\n"); await w.drain()                     # whatever a client sends is ignored
             lines = [await asyncio.wait_for(r.readline(), 3) for _ in range(3)]
             self.assertEqual([x[:6] for x in lines], [b"$GPRMC", b"$GPGGA", b"$GPVTG"]); self.assertEqual(out.client_ips(), ["127.0.0.1"])
+            r2, w2 = await asyncio.open_connection("127.0.0.1", 47120)              # several apps at once each get every sentence
+            await asyncio.wait_for(r2.readuntil(b"$GPRMC"), 3); await asyncio.wait_for(r2.readline(), 3)   # the rest of that RMC line
+            first = [await asyncio.wait_for(r.readline(), 3) for _ in range(3)]
+            second = [await asyncio.wait_for(r2.readline(), 3) for _ in range(2)]
+            self.assertTrue(all(x.startswith(b"$GP") for x in first)); self.assertEqual([x[:6] for x in second], [b"$GPGGA", b"$GPVTG"])
+            self.assertEqual(out.client_ips(), ["127.0.0.1 ×2"])
+            w2.close(); await asyncio.sleep(0.3); self.assertEqual(out.client_ips(), ["127.0.0.1"])
             on["v"] = False; await asyncio.sleep(1.5)                               # switched off: server and clients closed
             self.assertIsNone(out.port); self.assertEqual(out.clients, set())
             await asyncio.wait_for(r.read(), 3)                                    # the connection ends (EOF, no timeout)
