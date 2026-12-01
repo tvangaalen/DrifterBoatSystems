@@ -28,6 +28,7 @@
   once now covered by a test
 - Anchor watch NMEA output: also the AIS ships of the Orca Core's own receiver (!AIVDM position and static reports;
   setting AIS on the NMEA output, on by default)
+- ship.py stages deleted files too (git add refused a deletion already staged, e.g. by git revert)
 
 ## 1.4
 
