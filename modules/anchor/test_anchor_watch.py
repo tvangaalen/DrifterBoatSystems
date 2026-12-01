@@ -746,6 +746,21 @@ class TileCacheTest(unittest.TestCase):
         with self.fake(OSError("offline")): self.assertEqual(self.cache.get("osm", 10, 1, 1)[0], b"OLD")
         with self.fake(b"NEW"): self.assertEqual(self.cache.get("osm", 10, 1, 1)[0], b"OLD")   # backs off 30 s after a failure
 
+    def test_no_imagery_placeholder_counts_as_missing(self):
+        """Esri sends a grey 'Map data not yet available' picture (HTTP 200) where it has no imagery at that zoom: not
+        served or stored, so the page shows the tile of a lower zoom enlarged. A made-up placeholder stands in for it."""
+        import hashlib
+        grey = b"GREY-PLACEHOLDER"
+        with mock.patch.dict(TileCache.PLACEHOLDERS, {"satellite": {(len(grey), hashlib.sha256(grey).hexdigest())}}):
+            with self.fake(grey): self.assertIsNone(self.cache.get("satellite", 18, 5, 5))
+            self.assertFalse(Path(self.dir.name, "satellite", "18", "5", "5.jpg").exists())
+            with self.fake(b"REAL"): self.assertIsNone(self.cache.get("satellite", 18, 5, 5))          # remembered as missing
+            with self.fake(b"REAL"): self.assertEqual(self.cache.get("satellite", 17, 2, 2)[0], b"REAL")
+            f = Path(self.dir.name, "satellite", "16", "1", "1.jpg"); f.parent.mkdir(parents=True); f.write_bytes(grey)   # cached before
+            self.assertIsNone(self.cache.get("satellite", 16, 1, 1)); self.assertFalse(f.exists())
+            with self.fake(grey): self.assertEqual(self.cache.get("osm", 18, 5, 5)[0], grey)            # only for its own source
+        self.assertFalse(TileCache.placeholder("satellite", b"x" * 2521))
+
     def test_missing_tile_remembered(self):
         with self.fake(urllib.error.HTTPError("u", 404, "nf", {}, None)): self.assertIsNone(self.cache.get("seamark", 12, 5, 5))
         with self.fake(b"X"): self.assertIsNone(self.cache.get("seamark", 12, 5, 5))

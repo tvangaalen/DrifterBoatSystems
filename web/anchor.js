@@ -224,6 +224,7 @@ function initMap(lib) {
   const tl = (l, ext, maxN, attr) => L.tileLayer(`api/anchor/tiles/${l}/{z}/{x}/{y}.${ext}`, {maxZoom: 21, maxNativeZoom: maxN, attribution: attr});
   layers.osm = tl("osm", "png", 19, '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>');
   layers.satellite = tl("satellite", "jpg", 19, "Imagery © Esri, Maxar, Earthstar Geographics");
+  layers.satellite.on("tileerror", satFallback);
   layers.plain = L.layerGroup();
   layers.seamark = tl("seamark", "png", 18, 'Seamarks © <a href="https://www.openseamap.org" target="_blank" rel="noopener">OpenSeaMap</a>').setZIndex(3);
   layers.osm.addTo(map);
@@ -246,6 +247,22 @@ function initMap(lib) {
     if (c.clientWidth && c.clientHeight) { map.invalidateSize({pan: false}); if (follow && m.state.data) fit(m.state.data); } }).observe($("aMap"));
   if (m.state.data) drawMap(m.state.data);
   D.poll(m, true);
+}
+/** A Sat tile Esri has no imagery for at that zoom (the server answers 404 for its grey "Map data not yet available"):
+ * filled with its part of the tile one zoom out, enlarged; up to 3 zooms out. Zoomed far in (full screen on a PC) the
+ * map then stays a photo instead of grey squares. @param {{tile: HTMLImageElement, coords: {x: number, y: number, z: number}}} e */
+function satFallback(e) {
+  const t = e.tile, c = e.coords, up = Number(t.dataset.up || 0) + 1;
+  if (up > 3 || c.z - up < 1) return;
+  t.dataset.up = String(up);
+  const k = 2 ** up, img = new Image();
+  img.onload = () => {
+    const cv = document.createElement("canvas"), s = 256 / k; cv.width = cv.height = 256;
+    const g = cv.getContext("2d"); if (!g) return;
+    g.drawImage(img, (c.x % k) * s, (c.y % k) * s, s, s, 0, 0, 256, 256); t.src = cv.toDataURL("image/jpeg", 0.9);
+  };
+  img.onerror = () => satFallback(e);
+  img.src = `api/anchor/tiles/satellite/${c.z - up}/${c.x >> up}/${c.y >> up}.jpg`;
 }
 const show = (l, on) => { if (on && !map.hasLayer(l)) l.addTo(map); if (!on && map.hasLayer(l)) map.removeLayer(l); };
 function drawMap(s) {

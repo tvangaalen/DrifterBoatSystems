@@ -106,3 +106,19 @@ test("GPS sources: each device once with its address; Deleted GPS sources folded
   expect(posts.filter(p => p.body.action === "gps_forget")).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("Sat: where Esri has no imagery at a zoom (the server answers 404), the tile one zoom out is shown enlarged", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 1000 });              // a big map zooms in far, as full screen on a PC
+  const errors = await setUp(page, { theme: "light" });
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkqPr/HwAEgwJ/l9B1rQAAAABJRU5ErkJggg==", "base64");   // privacy: ok - a 1x1 test image
+  const asked: number[] = [];
+  await page.route(/\/api\/anchor\/tiles\/satellite\/(\d+)\//, r => {
+    const z = +r.request().url().match(/satellite\/(\d+)\//)![1]; asked.push(z);
+    return z >= 17 ? r.fulfill({ status: 404, body: "" }) : r.fulfill({ status: 200, contentType: "image/png", body: png });
+  });
+  await open(page, "#anchor", null);
+  await page.locator("#aBase [data-base=satellite]").click();
+  await expect.poll(() => page.locator("#aMap img.leaflet-tile[src^='data:image/jpeg']").count(), { timeout: 15_000 }).toBeGreaterThan(0);
+  expect(Math.max(...asked)).toBeGreaterThanOrEqual(17); expect(asked).toContain(16);      // asked at its zoom, then one level out
+  expect(errors).toEqual([]);
+});
