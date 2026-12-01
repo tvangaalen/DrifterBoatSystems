@@ -33,6 +33,8 @@
 - Every notification may be an emergency (all five priorities; a test as an emergency asks first); the map's scale under
   + and -, Move anchor's bar no longer under the map controls; a clearer boat-to-anchor line; Energy settings no longer
   wiped by a poll while you are in a field (a test for every page)
+- Anchor map Sat: where Esri has no imagery at a zoom (its grey Map data not yet available), the tile one zoom out is
+  shown enlarged, so full screen on a PC stays a photo
 
 ## 1.4
 
