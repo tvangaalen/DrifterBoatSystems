@@ -198,7 +198,10 @@ test("Overview: Drop anchor & start watch asks the distance ahead (30 m) and the
   await expect(page.locator("#dialog")).not.toHaveClass(/open/);
   expect(posts).toEqual([]);
   await drop.click();
+  // the new pop-up, not the one still closing (on a slow runner the fill could land in the old one: CI 2026-11-19, -12-01)
+  await expect(page.locator("#dialog")).toHaveClass(/open/); await expect(page.locator("#qdAhead")).toHaveValue("30");
   await page.locator("#qdAhead").fill("35"); await page.locator("#qdRad").fill("60");
+  await expect(page.locator("#qdAhead")).toHaveValue("35"); await expect(page.locator("#qdRad")).toHaveValue("60");
   await page.locator("#dlgSheet button:not([data-default])").filter({ hasText: "Drop anchor" }).click();
   await expect.poll(() => posts.map(p => [p.url, p.body])).toEqual([["/api/anchor/api/command", { action: "drop", mode: "ahead", distance: 35, radius: 60 }]]);
 });
