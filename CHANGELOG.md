@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Anchor watch: anchor and radius from the track removed again (the user's choice): back to the version before it
 - Anchor watch: NMEA 0183 output of the GPS in use (RMC, GGA, VTG, plus HDT/HDG when that GPS has a heading, as the
   Orca Core does) on TCP 10111 and as a UDP broadcast, for Navionics and other chart apps on the boat's network; a
   setting with its port, its status under Connections; add_firewall_rule.cmd opens TCP 10111 (run it again)
@@ -27,8 +28,6 @@
   once now covered by a test
 - Anchor watch NMEA output: also the AIS ships of the Orca Core's own receiver (!AIVDM position and static reports;
   setting AIS on the NMEA output, on by default)
-- Anchor watch: anchor and radius from the track (learning, then the estimate with how sure it is, a dashed circle on
-  the map, Apply asks first)
 
 ## 1.4
 

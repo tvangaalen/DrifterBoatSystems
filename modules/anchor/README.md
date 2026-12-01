@@ -149,23 +149,6 @@ connects gets every ship with its name at the next second. *Connections* shows h
 In Navionics Boating: add an NMEA source with the watch PC's address (e.g. 192.168.1.166), port 10111, TCP (or UDP
 for the broadcast). `add_firewall_rule.cmd` opens TCP 10111; run it again after changing the port there too.
 
-### Anchor and radius from the track
-
-While the anchor is down, the watch learns where the anchor really lies (`anchor/estimate.py`). Every 10 s it keeps the
-GPS position and the heading (the last 3 hours, also over a restart). With the chain taut the bow points at the
-anchor, so the lines from the bow (GPS + *GPS → bow roller*) along the heading cross at the anchor; samples with a
-slack chain (the boat well inside the circle) are left out. The swing is how far the GPS got from that anchor (95 % of
-the samples, so one GPS jump does not count), and the suggested alarm radius is the swing plus *Margin on the radius
-from the track* (Settings, 10 m by default).
-
-The card under *Watching* shows **Learning the anchor position…** with its progress until there are 30 minutes of
-track and about 60° of swing; then **Anchor from the track** with how sure it is (swing, track time, spread; Good,
-Fair, or Poor when the track is too irregular, then nothing is offered), how far the anchor moves, the swing and the
-new radius, and a dashed circle with a dot on the map. **Apply…** asks first (*Cancel* the default) and then moves the
-anchor and sets the radius; the watch refuses it while the anchor alarm is on or about to sound, and when the
-estimate has changed since the page showed it. Nothing is ever applied by itself: a dragging anchor would move the
-estimate, and the alarm, with it. Without a heading from the GPS in use there is no estimate.
-
 ### What it does
 
 - **Two screens:** the anchor watch (alarm banner, map, tiles, drop/watch controls) and **Settings** behind the gear
