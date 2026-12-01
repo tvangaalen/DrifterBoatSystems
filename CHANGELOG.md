@@ -30,6 +30,9 @@
   setting AIS on the NMEA output, on by default)
 - ship.py stages deleted files too (git add refused a deletion already staged, e.g. by git revert)
 - Browser test: Drop anchor from the Overview waits for the new pop-up before typing (it failed now and then on GitHub)
+- Every notification may be an emergency (all five priorities; a test as an emergency asks first); the map's scale under
+  + and -, Move anchor's bar no longer under the map controls; a clearer boat-to-anchor line; Energy settings no longer
+  wiped by a poll while you are in a field (a test for every page)
 
 ## 1.4
 
