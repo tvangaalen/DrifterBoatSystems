@@ -196,12 +196,12 @@ class Anchor:
         self.settings = {"default_radius": 40.0, "confirm_s": 10, "gps_timeout_s": 30, "core_timeout_s": 30, "min_depth": 0.0, "max_wind_kn": 0.0,
                          "bow_offset": 0.0, "gps_sources": "254", "own_mmsi": "", "pc_sound": True, "push_alerts": True, "alive_minutes": 60.0,
                          "internet_ais": True, "nfl_tracking": False, "nfl_on_anchor": False, "track_hours": 24, "bow_height": 1.2, "chain_formula": "5*(D+B)",
-                         "loa": 11.5, "min_ais_dist": 0.0, "pos_format": "dmm", "draught": 1.6, "transducer_depth": 0.4, "nmea_port": 10110, "nmea_out": True, "nmea_out_ais": True, "nmea_out_port": 10111, "estimate_margin": 10.0,
+                         "loa": 11.5, "min_ais_dist": 0.0, "pos_format": "dmm", "draught": 1.6, "transducer_depth": 0.4, "nmea_port": 10110, "nmea_out": True, "nmea_out_ais": True, "nmea_out_port": 10111,
                          "col_track_light": "#d1009a", "col_track_dark": "#ff3bd4", "col_limit_light": "#1b8a4b", "col_limit_dark": "#47c07a",
                          "col_swing_light": "#d1009a", "col_swing_dark": "#ff3bd4",
                          "push_prio_drag": 2, "push_sound_drag": "persistent", "push_prio_gps": 1, "push_sound_gps": "", "push_prio_core": 1, "push_sound_core": "", "push_prio_depth": 1, "push_sound_depth": "",
                          "push_prio_wind": 1, "push_sound_wind": "", "push_prio_ais": 1, "push_sound_ais": "", "push_prio_cleared": 0, "push_sound_cleared": ""}
-        self.track = []; self.gen = 1; self.forgotten = set(); self.restored = set(); self.pending_mock = False; self.applied = False
+        self.track = []; self.gen = 1; self.forgotten = set(); self.restored = set(); self.pending_mock = False
 
     def pos(self):
         a = (time.time() - T0) / 60
@@ -234,39 +234,18 @@ class Anchor:
         if self.anchor:
             dy = (p["lat"] - self.anchor["lat"]) * 111320; dx = (p["lon"] - self.anchor["lon"]) * 111320 * math.cos(math.radians(LAT0))
             out["distance"], out["bearing"] = math.hypot(dx, dy), math.degrees(math.atan2(dx, dy)) % 360
-            out["estimate"] = self.estimate(now)
         return out
-
-    def estimate(self, now):
-        """Made-up: learning for the first minute after the drop (the real one needs 30 min and 60 degrees of swing), then
-        an anchor 6 m north-east of the set one with a 32 m swing."""
-        el = now - self.anchor["set_at"]
-        if el < 60: return {"state": "learning", "progress": round(el / 60, 2), "minutes": round(el / 2, 1), "need_minutes": 30.0,
-                            "swing_deg": round(el), "need_deg": 60.0, "samples": int(el / 10), "method": "heading"}
-        if self.applied: return {"state": "ready", "progress": 1.0, "minutes": 45.0, "need_minutes": 30.0, "swing_deg": 95, "need_deg": 60.0, "samples": 270,
-                                 "method": "heading", "lat": self.anchor["lat"], "lon": self.anchor["lon"], "shift_m": 0.4, "shift_bearing": 40,
-                                 "swing_m": 32.0, "radius": self.anchor["radius"], "spread_m": 3.1, "quality": "good"}
-        lat, lon = self.anchor["lat"] + 4.2 / 111320, self.anchor["lon"] + 4.2 / (111320 * math.cos(math.radians(LAT0)))
-        return {"state": "ready", "progress": 1.0, "minutes": 45.0, "need_minutes": 30.0, "swing_deg": 95, "need_deg": 60.0, "samples": 270, "method": "heading",
-                "lat": lat, "lon": lon, "shift_m": 5.9, "shift_bearing": 45, "swing_m": 32.0, "radius": 32.0 + math.ceil(self.settings["estimate_margin"]),
-                "spread_m": 3.1, "quality": "good"}
 
     def command(self, c):
         a = c.get("action"); now = time.time()
         if a == "drop":
             p = self.pos(); self.anchor = {"lat": p["lat"] - 0.0001, "lon": p["lon"], "radius": float(c.get("radius") or 40), "set_at": now, "depth": 6.4}
-            self.applied = False
             self.events.append({"t": now, "text": f"Anchor down, radius {self.anchor['radius']:.0f} m", "kind": "info"})
         elif a == "raise": self.anchor = None; self.alarms.clear(); self.events.append({"t": now, "text": "Anchor up – watch stopped", "kind": "info"})
         elif a == "radius":
             if not self.anchor: raise ValueError("Anchor is not set")
             self.anchor["radius"] = float(c["radius"])
         elif a == "move": self.anchor.update(lat=float(c["lat"]), lon=float(c["lon"]))
-        elif a == "apply_estimate":
-            if not self.anchor: raise ValueError("Anchor is not set")
-            self.anchor.update(lat=float(c["lat"]), lon=float(c["lon"]), radius=float(c["radius"])); self.applied = True
-            self.events.append({"t": now, "text": f"Anchor set from the track: radius {self.anchor['radius']:.0f} m (mock)", "kind": "info"})
-        elif a == "mock_set_at": self.anchor["set_at"] = float(c["t"])
         elif a == "silence": self.silenced = now + float(c["minutes"]) * 60
         elif a == "settings": self.settings.update(c.get("settings") or {})
         elif a == "mock_alarm": self.alarms["drag"] = "Boat 52 m from the anchor (radius 40 m)"

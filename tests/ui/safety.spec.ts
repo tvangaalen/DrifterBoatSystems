@@ -96,39 +96,6 @@ test("Overview: the Inverter button at the bottom of the tile; off asks first (K
   expect(posts).toEqual([]);
 });
 
-test("Anchor watch: the anchor from the track is learned first, then offered with how sure it is; Apply asks first (Cancel the default)", async ({ page }) => {
-  const posts: Posted[] = [];
-  await setUp(page, { posts });
-  const st = fixture("anchor_api_state.json"), p = st.boat.pos;
-  st.anchor = { lat: p.lat - 0.0001, lon: p.lon, radius: 40, set_at: st.time - 1800, depth: 6.4 }; st.distance = 11; st.bearing = 0;
-  let est: Record<string, unknown> = { state: "learning", progress: 0.6, minutes: 18, need_minutes: 30, swing_deg: 25, need_deg: 60, samples: 108, method: "heading" };
-  await page.route(/\/api\/anchor\/api\/state$/, r => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...st, estimate: est }) }));
-  await open(page, "#anchor", null);
-  const card = page.locator("#aEst");
-  await expect(card).toContainText("Learning the anchor position");
-  await expect(card).toContainText("18 of 30 min");
-  await expect(card).toContainText("Swing 25° so far · needs about 60°");
-  await expect(card.locator("#aEstApply")).toHaveCount(0);
-  est = { state: "ready", progress: 1, minutes: 45, need_minutes: 30, swing_deg: 95, need_deg: 60, samples: 270, method: "heading",
-          lat: p.lat - 0.0001 + 4.2 / 111320, lon: p.lon, shift_m: 4.2, shift_bearing: 0, swing_m: 32, radius: 42, spread_m: 3.1, quality: "good" };
-  await expect(card).toContainText("Anchor from the track", { timeout: 10_000 });
-  await expect(card.locator(".badge")).toHaveText("Good");
-  await expect(card).toContainText("32 m + 10 m margin");
-  await expect(card.locator(".mini")).toHaveCount(3);
-  await expect(card.locator(".mini").nth(2)).toContainText("42 m");
-  await card.locator("#aEstApply").click();
-  await expect(dialog(page)).toContainText("Set the anchor from the track?");
-  await expect(dialog(page)).toContainText("moves 4 m N");
-  await expect(dialog(page)).toContainText("40 → 42 m (swing 32 m + 10 m margin)");
-  await expect(page.locator("#dlgSheet [data-default]")).toHaveText("Cancel");
-  await page.keyboard.press("Escape");
-  await expect(page.locator("#dialog")).not.toHaveClass(/open/);
-  expect(posts).toEqual([]);
-  await card.locator("#aEstApply").click();
-  await page.locator("#dlgSheet button", { hasText: "Apply" }).click();
-  await expect.poll(() => posts.map(x => [x.url, x.body])).toEqual([["/api/anchor/api/command", { action: "apply_estimate", lat: est.lat, lon: est.lon, radius: 42 }]]);
-});
-
 test("Overview: the Energy tile's Charger box turns green with a plug while shore power is connected", async ({ page }) => {
   await setUp(page);
   await open(page, "#overview", null);
