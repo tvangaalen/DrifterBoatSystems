@@ -35,6 +35,8 @@
   wiped by a poll while you are in a field (a test for every page)
 - Anchor map Sat: where Esri has no imagery at a zoom (its grey Map data not yet available), the tile one zoom out is
   shown enlarged, so full screen on a PC stays a photo
+- Anchor map Sat: a new tile address (?v=2), so browsers fetch the tiles again instead of the grey placeholders they
+  kept for a day
 
 ## 1.4
 
