@@ -17,6 +17,21 @@ class Tests(unittest.TestCase):
         for f in ("web/app.css", "web/core/app.js", "tests/ui/pages.spec.ts", "tools/mock_upstreams.py"):
             self.assertEqual(ship.test_plan([f])["ui"], "all", f)
 
+    def test_stage_takes_deleted_files_too(self):
+        """A change with a deleted file (deleted by hand, or already staged as deleted by git revert) is staged without
+        git add's "pathspec did not match" (the revert of 2026-12-01 stopped there). A scratch repository, local only."""
+        import subprocess, tempfile
+        d = Path(tempfile.mkdtemp())
+        g = lambda *a: subprocess.run(["git", *a], cwd=d, check=True, capture_output=True, text=True).stdout
+        g("init", "-q"); g("config", "user.email", "t@example.invalid"); g("config", "user.name", "t"); g("config", "core.hooksPath", "nohooks")   # privacy: ok - made-up address
+        for f in ("a.py", "b.py", "c.py"): (d / f).write_text(f)
+        g("add", "-A"); g("commit", "-q", "-m", "base")
+        (d / "a.py").unlink()                                   # deleted, not staged
+        g("rm", "-q", "b.py")                                   # deleted and staged (as git revert leaves it)
+        (d / "c.py").write_text("changed"); (d / "new.py").write_text("new")
+        ship.stage(["a.py", "b.py", "c.py", "new.py"], cwd=d)
+        self.assertEqual(sorted(g("diff", "--cached", "--name-status").split("\n")[:-1]), ["A\tnew.py", "D\ta.py", "D\tb.py", "M\tc.py"])
+
     def test_python_suites(self):
         self.assertEqual(ship.test_plan(["drifter.py"])["suites"], ["backup", "gateway", "watchdog"])
         self.assertEqual(ship.test_plan(["modules/guard/guard/core.py"])["suites"], ["guard", "guard-api"])

@@ -145,6 +145,15 @@ def changed() -> list[str]:
     return out
 
 
+def stage(paths: list[str], cwd: Path = ROOT) -> None:
+    """Stages these changes, deletions included: `git add` refuses a file that is gone from both the disk and the index
+    (a deletion already staged, e.g. by git revert), so a deleted file goes through `git rm --cached` instead."""
+    here = [p for p in paths if (Path(cwd) / p).exists()]
+    gone = [p for p in paths if p not in here]
+    if here: git("add", "--", *here, cwd=cwd)
+    if gone: git("rm", "-q", "--cached", "--ignore-unmatch", "--", *gone, cwd=cwd)
+
+
 def step(title: str, cmd, cwd=ROOT, hint: str = "", keep_going: bool = False) -> str:
     """Runs one step and prints its tail; a failure stops ship.py (keep_going: the caller decides). Returns the output."""
     t0 = time.monotonic(); print(f"- {title}")
@@ -226,11 +235,11 @@ def change(a) -> None:
     print(f"commit: {len(code)} code file(s), {len(docs)} doc file(s) + the changelog line")
     if a.dry_run: return deploy(a, dry=True, extra=files)
     if code:
-        git("add", "--", *code); print(git("diff", "--cached", "--stat"))
+        stage(code); print(git("diff", "--cached", "--stat"))
         run(["git", "commit", "-q", "-m", message(a.summary, a.body, a.claude)])
     if not a.no_changelog: edit(ROOT / "CHANGELOG.md", lambda s: add_unreleased(s, a.summary)); docs = sorted(set(docs) | {"CHANGELOG.md"})
     if docs:
-        git("add", "--", *docs)
+        stage(docs)
         run(["git", "commit", "-q", "-m", message(("Docs: " if code else "") + a.summary, None if code else a.body, a.claude)])
     print(git("log", "--oneline", "-3"))
     if a.no_push: return print("not pushed (--no-push)")
