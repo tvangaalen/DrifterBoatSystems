@@ -217,8 +217,10 @@ function initMap(lib) {
   L = lib;
   // the credits are on the GPS & links view; the map only has an info button that opens them
   map = L.map("aMap", {zoomControl: false, attributionControl: false, tap: true, maxZoom: 21, zoomSnap: 0.05}).setView([39, 1.5], 9);
-  L.control.zoom({position: "bottomleft"}).addTo(map);     // the top left holds Seamarks, Fit and Windy
+  // the top left holds Seamarks, Fit and Windy; at the bottom left the scale goes under + and - (Leaflet stacks a corner
+  // from the bottom up: the one added first is lowest)
   L.control.scale({imperial: false, position: "bottomleft"}).addTo(map);
+  L.control.zoom({position: "bottomleft"}).addTo(map);
   const tl = (l, ext, maxN, attr) => L.tileLayer(`api/anchor/tiles/${l}/{z}/{x}/{y}.${ext}`, {maxZoom: 21, maxNativeZoom: maxN, attribution: attr});
   layers.osm = tl("osm", "png", 19, '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>');
   layers.satellite = tl("satellite", "jpg", 19, "Imagery © Esri, Maxar, Earthstar Geographics");
@@ -229,7 +231,9 @@ function initMap(lib) {
   if (sea) layers.seamark.addTo(map); $("aSea").setAttribute("aria-pressed", sea);
   ly.circle = L.circle([0, 0], {radius: 1, weight: 2, dashArray: "8 6", interactive: false});
   ly.maxc = L.circle([0, 0], {radius: 1, weight: 1, dashArray: "2 5", fill: false, interactive: false});
-  ly.rode = L.polyline([], {weight: 1.5, interactive: false});
+  // boat to anchor: a 3 px line in the text colour on a wider edge of the card colour, visible on the map and on Sat
+  ly.rodeEdge = L.polyline([], {weight: 6, opacity: .75, lineCap: "round", interactive: false});
+  ly.rode = L.polyline([], {weight: 3, opacity: .95, lineCap: "round", interactive: false});
   ly.anchor = L.marker([0, 0], {icon: L.divIcon({className: "boaticon", html: `<svg viewBox="0 0 24 24" class="u-w-26 u-h-26 i"><use href="#i-anchor"/></svg>`, iconSize: [26, 26], iconAnchor: [13, 13]}), interactive: false, keyboard: false});
   ly.boat = L.marker([0, 0], {icon: L.divIcon({className: "boaticon", html: "", iconSize: [36, 36], iconAnchor: [18, 18]}), interactive: false, keyboard: false, zIndexOffset: 1000});
   ly.track = L.layerGroup().addTo(map); ly.ais = L.layerGroup().addTo(map);
@@ -248,7 +252,7 @@ function drawMap(s) {
   if (!map) return;
   const a = draft && s.anchor ? {...s.anchor, lat: draft.lat, lon: draft.lon} : s.anchor, b = s.boat || {}, p = b.pos;
   const alarm = (s.alarms || []).length > 0, c = alarm ? cssv("--bad") : draft ? cssv("--warn") : mapCol("limit");
-  show(ly.circle, !!a); show(ly.maxc, !!a && s.max_dist > 0); show(ly.anchor, !!a); show(ly.rode, !!(a && p)); show(ly.boat, !!p);
+  show(ly.circle, !!a); show(ly.maxc, !!a && s.max_dist > 0); show(ly.anchor, !!a); show(ly.rodeEdge, !!(a && p)); show(ly.rode, !!(a && p)); show(ly.boat, !!p);
   if (a) {
     ly.circle.setLatLng([a.lat, a.lon]).setRadius(a.radius).setStyle({color: c, fillColor: c, fillOpacity: alarm ? .18 : .07});
     ly.maxc.setLatLng([a.lat, a.lon]).setRadius(Math.max(s.max_dist, .1)).setStyle({color: mapCol("swing"), weight: 2});
@@ -259,7 +263,7 @@ function drawMap(s) {
     const hd = b.heading, html = `<div style="transform:rotate(${hd ?? 0}deg);width:36px;height:36px">${hd == null ? '<svg viewBox="-18 -18 36 36" width="36" height="36"><circle r="6" fill="currentColor" stroke="var(--card)" stroke-width="2"/></svg>'
       : '<svg viewBox="-18 -18 36 36" width="36" height="36"><path d="M0-16C6-9 6 2 4.5 12H-4.5C-6 2-6-9 0-16Z" fill="currentColor" stroke="var(--card)" stroke-width="2"/><circle r="2.6" fill="var(--card)"/></svg>'}</div>`;
     const el = ly.boat.getElement(); if (el && el.innerHTML !== html) el.innerHTML = html;
-    if (a) ly.rode.setLatLngs([[a.lat, a.lon], [p.lat, p.lon]]).setStyle({color: cssv("--muted")});
+    if (a) { ly.rodeEdge.setLatLngs([[a.lat, a.lon], [p.lat, p.lon]]).setStyle({color: cssv("--card")}); ly.rode.setLatLngs([[a.lat, a.lon], [p.lat, p.lon]]).setStyle({color: cssv("--fg")}); }
   }
   const tc = mapCol("track");
   if (track.length !== trackDrawn || tc !== trackCol) {      // older parts fainter; rebuilt only when points were added
@@ -292,6 +296,7 @@ function fit(s) {
 function setMove(on) {
   const s = m.state.data; if (on && !(s && s.anchor)) return;
   draft = on ? {lat: s.anchor.lat, lon: s.anchor.lon} : null; $("aMovebar").hidden = !on;
+  $("aMap").classList.toggle("moving", on);     // the bar covers the map's bottom controls meanwhile (pinch to zoom)
   if (map) { on ? map.keyboard.disable() : map.keyboard.enable(); }
   showDraft(); renderWatch(m.state.data);
 }
@@ -485,7 +490,7 @@ function renderGps(s) {
       <div class="row"><span class="k">Orca Core</span><span class="v">${s.core.connected ? `<span class="good">Connected</span><small>last data ${ago(s.core.last_message_age)} ago</small>` : `<span class="badc">Not connected</span><small>${esc(s.core.last_error || "")}</small>`}</span></div>
       <div class="row"><span class="k">AIS (Core)</span><span class="v">${aisDown(s) ? `<span class="warnc">Down</span><small>${s.ais_stream.last_message_age != null ? "last data " + ago(s.ais_stream.last_message_age) + " ago" : "no data yet"}</small>` : '<span class="good">Connected</span>'}</span></div>
       <div class="row col"><div class="u-d-flex u-jc-between u-gap-8"><span class="k">Push alerts (Pushover)</span><span class="v">${status(ps.configured, ps.last_sent ? "last sent " + hm(ps.last_sent) : "ready", ps.last_error, "pushover.json on the watch PC")}</span></div>
-        <span class="hint">Anchor drag = emergency alert that repeats every 30 s (up to 3 h) until acknowledged in Pushover (its priority is a setting, emergency by default); GPS/Core lost, depth and wind = high priority.</span>
+        <span class="hint">Each alert's priority is a setting: anchor drag is an emergency by default (repeats every 30 s, up to 3 h, until acknowledged in Pushover), GPS/Core lost, depth and wind high priority; any of them may be an emergency.</span>
         <div class="btns"><button class="btn sec sm" data-act="push_test" type="button">Send test</button><button class="btn sec sm" id="aAlarmTest" type="button">Test alarm</button><button class="btn sec sm" data-act="push_alarm_stop" type="button">Stop test alarm</button></div></div>
       <div class="row col"><div class="u-d-flex u-jc-between u-gap-8"><span class="k">Still-alive check</span><span class="v">${!al.configured ? status(false, "", "", "still_alive.json on the watch PC") : !mins ? "Off" : status(true, `pings every ${Math.round((al.every_s || 300) / 60)} min${al.last_ok ? ", last " + hm(al.last_ok) : ""}`, al.last_error)}</span></div>
         ${al.note ? `<span class="hint warnc">To do: ${esc(al.note)}</span>` : ""}<div class="btns"><button class="btn sec sm" data-act="alive_check" type="button">Ping now</button></div></div>
@@ -518,7 +523,7 @@ function renderSettings(s) {
   const group = g => SET.filter(x => x[7] === g).map(field).join("");
   box.innerHTML = `<form id="aSetForm" novalidate><div class="grid g2">
     <div class="stack"><div class="card"><div class="hd"><h3>Alarms</h3></div><div class="rows">${group("Alarms")}</div></div>
-      <div class="card"><div class="hd"><h3>Push alerts</h3></div><div class="rows">${D.notifyRows("as-push-", PUSH_EV, pushPrefs(v), {maxOf: {drag: 2}, test: true})}</div></div>
+      <div class="card"><div class="hd"><h3>Push alerts</h3></div><div class="rows">${D.notifyRows("as-push-", PUSH_EV, pushPrefs(v), {test: true})}</div></div>
       <div class="card"><div class="hd"><h3>Boat</h3></div><div class="rows">
         <div class="row"><div class="k"><b>My MMSI</b><small>Never shown as an AIS target; 9 digits or empty</small></div><input class="u-w-130 field" id="as-own_mmsi" inputmode="numeric" maxlength="9" value="${esc(v.own_mmsi)}"></div>
         <div id="aMmsiSug">${sug}</div>${group("Boat")}</div></div></div>
@@ -597,6 +602,10 @@ async function onClick(e) {
     cmd({action: "push_alarm_test"}, "Test alarm sent", b); return; }
   if (b.dataset.ntest) {      // one alert's test, with the sound and priority shown; anchor drag as an emergency = the real emergency test alarm
     const k = b.dataset.ntest, ch = D.notifyChoice("as-push-", k);
+    if (ch.priority === 2 && k !== "drag") {     // another alert as an emergency: a short one (10 min), Stop test alarm ends it
+      if (await D.emergencyTest("every 30 s (at most 10 minutes, or press Stop test alarm)")) cmd({action: "push_test", key: k, ...ch}, "Emergency test sent", b);
+      return;
+    }
     if (k !== "drag" || ch.priority !== 2) return cmd({action: "push_test", key: k, ...ch}, "Test push sent", b);
     if (await D.confirm({title: "Send a real test alarm?", text: "Your phone rings every 30 s until you tap Acknowledge in Pushover or press Stop test alarm (at most 10 minutes).", ok: "Send test alarm", cancel: "Cancel"}))
       cmd({action: "push_alarm_test", sound: ch.sound}, "Test alarm sent", b);

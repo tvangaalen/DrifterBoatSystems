@@ -505,13 +505,9 @@ class AnchorWatch:
                     elif k.startswith("push_sound_"):
                         v = str(v)
                         if v not in pushover.SOUNDS: raise ValueError(f"Unknown Pushover sound {v!r}")
-                    elif k == "push_prio_drag":
+                    elif k.startswith("push_prio_"):        # any alert may be an emergency (the user's choice of 2026-12-01)
                         if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or not -2 <= v <= 2:
-                            raise ValueError("Anchor drag's priority must be -2, -1, 0, 1 or 2 (emergency)")
-                        v = int(v)
-                    elif k.startswith("push_prio_"):
-                        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or not -2 <= v <= 1:
-                            raise ValueError("A push alert's priority must be -2, -1, 0 or 1 (only anchor drag is an emergency)")
+                            raise ValueError("A push alert's priority must be -2, -1, 0, 1 or 2 (emergency)")
                         v = int(v)
                     elif k.startswith("col_"):
                         v = str(v).strip().lower()
@@ -566,7 +562,7 @@ class AnchorWatch:
                     snd, pr = c.get("sound", self.settings.get(f"push_sound_{key}", "")), c.get("priority", self.settings.get(f"push_prio_{key}", 2 if key == "drag" else 1))
                     if key == "drag" and pr == 2: raise ValueError("Anchor drag as an emergency: use the test alarm")
                     if snd not in pushover.SOUNDS: raise ValueError(f"Unknown Pushover sound {snd!r}")
-                    if isinstance(pr, bool) or pr not in (-2, -1, 0, 1): raise ValueError("Priority must be -2, -1, 0 or 1")
+                    if isinstance(pr, bool) or pr not in (-2, -1, 0, 1, 2): raise ValueError("Priority must be -2, -1, 0, 1 or 2")
                     self.notifier.test(f"\u2693 Test: {text}", priority=pr, sound=snd); self.event(f"Test push \"{text}\" sent to Pushover", now)
             elif act == "alive_check":
                 if self.alive is None: raise ValueError("The still-alive check is not available")

@@ -712,7 +712,10 @@ function renderHistory() {
 function renderSettings() {
   const box = $("eSet");
   if (!settings) { box.innerHTML = `<div class="empty">Loading settings…</div>`; return; }
-  if (box.dataset.built && (setDirty || notifDirty)) return;      // never wipe an unsaved change on a poll
+  // never wipe an unsaved change, or the field you are in (clicked, nothing typed yet), on a poll
+  const a = /** @type {HTMLInputElement | null} */ (document.activeElement);
+  const editing = !!a && box.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox";
+  if (box.dataset.built && (setDirty || notifDirty || editing)) return;
   box.dataset.built = "1";
   box.innerHTML = `<form class="u-maxw-720 card" id="eSetForm" novalidate><div class="rows">
     ${SETTINGS.map(([k, l, h, lo, hi, step, u]) => lo === undefined
@@ -798,6 +801,7 @@ async function onClick(e) {
   }
   if (b.dataset.ntest) {     // a test of one notification, with the sound and priority shown (also when it is off)
     const ev = b.dataset.ntest, ch = D.notifyChoice("enp-", ev);
+    if (ch.priority === 2 && !(await D.emergencyTest("every 60 s (at most 2 minutes)"))) return;
     return D.run(null, b, () => D.api("power", "/api/notifications/test", {event: ev, ...ch}), "Test sent: check your phone").catch(() => {});
   }
   if (b.dataset.view) { const was = view; view = b.dataset.view; m.render(); if (was !== view) window.scrollTo(0, 0); D.poll(m, true); return; }

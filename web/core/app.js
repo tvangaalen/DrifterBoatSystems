@@ -3,7 +3,7 @@
 // by the module's own server. Times are always 24-hour.
 import {$, esc, pad, hm, hms, day, dm, dayTime, dateText, parseDate, dateFmt, DATE_FORMATS, dur, ago, num, W, icon} from "./format.js";
 import {api} from "./api.js";
-import {sheet, closeSheet, confirm, toast} from "./dialogs.js";
+import {sheet, closeSheet, confirm, toast, emergencyTest} from "./dialogs.js";
 import {downCard, sw, notifyRows, readNotify, notifyChoice, soundLabel} from "./ui.js";
 
 // ---------------------------------------------------------------- modules & polling
@@ -338,6 +338,7 @@ async function restartModule(name, btn) {
 /** A test message; with `event`, that alert with the sound and priority shown on the page (also when it is off). */
 async function alertTest(btn, event = null) {
   const body = event ? {event, ...notifyChoice("sa", event)} : {};
+  if (body.priority === 2 && !(await emergencyTest("every 60 s (at most 2 minutes)"))) return;
   try { await run(null, btn, () => sysPost("api/alerts/test", body), "Test alert sent: check your phone"); } catch (e) {}
   refreshSystem();
 }
@@ -426,5 +427,5 @@ function start() {
 
 
 // The API the page modules use (energy.js, anchor.js, guard.js, washer.js): `import Drifter from "./core/app.js"`.
-const Drifter = {register, start, api, poll, run, confirm, sheet, closeSheet, toast, page, setSubtitle, downCard, sw, notifyRows, readNotify, notifyChoice, soundLabel, visibleIs, byId, $, esc, pad, hm, hms, day, dm, dayTime, dateText, parseDate, dateFmt, dur, ago, num, W, icon, getTheme};
+const Drifter = {register, start, api, poll, run, confirm, emergencyTest, sheet, closeSheet, toast, page, setSubtitle, downCard, sw, notifyRows, readNotify, notifyChoice, soundLabel, visibleIs, byId, $, esc, pad, hm, hms, day, dm, dayTime, dateText, parseDate, dateFmt, dur, ago, num, W, icon, getTheme};
 export default Drifter;

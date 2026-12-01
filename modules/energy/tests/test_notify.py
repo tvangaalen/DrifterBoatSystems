@@ -45,7 +45,7 @@ def main():
         for t in (200, 240):
             n.shore_seen(False, now=t, wait=True)
         assert len(sent) == 1 and n.status()["shore_connected"] is False and n.status()["float_notification"] is True
-        # priority and sound per notification (never emergency), kept next to the switches; the shared keys win
+        # priority and sound per notification (emergency allowed), kept next to the switches; the shared keys win
         assert n.prefs()["float"] == {"priority": 0, "sound": ""}
         n.set_prefs({"float": {"priority": 1, "sound": "tugboat"}})
         assert n.prefs()["float"] == {"priority": 1, "sound": "tugboat"} and n.prefs()["shore"]["priority"] == 0
@@ -54,7 +54,7 @@ def main():
         n.set_prefs({"shore": {"on": True}})
         assert n.status()["shore_notification"] is True                      # "on" in the prefs is the switch
         n.set_prefs({"shore": {"on": False}})
-        for bad in ({"float": {"priority": 2}}, {"float": {"sound": "boom"}}, {"other": {}}):
+        for bad in ({"float": {"priority": 3}}, {"float": {"sound": "boom"}}, {"other": {}}):
             try:
                 n.set_prefs(bad)
                 raise AssertionError(bad)
@@ -70,8 +70,11 @@ def main():
         n2.set_prefs({"shore": {"on": False}}); sent.clear()
         assert n2.test("shore", "siren", -1) == {"sent": True}
         assert len(sent) == 1 and sent[0]["priority"] == -1 and sent[0]["sound"] == "siren" and "Shore power" in sent[0]["title"], sent
-        n2.test("float"); assert sent[-1]["priority"] == 1 and sent[-1]["sound"] == "tugboat"          # the saved choices
-        for bad in (("nope", None, None), ("float", "boom", None), ("float", None, 2)):
+        n2.test("float"); assert sent[-1]["priority"] == 1 and sent[-1]["sound"] == "tugboat" and "retry" not in sent[-1]   # the saved choices
+        n2.test("float", None, 2); assert (sent[-1]["priority"], sent[-1]["retry"], sent[-1]["expire"]) == (2, 60, 120), sent[-1]   # a short emergency test
+        n2.set_prefs({"float": {"priority": 2}}); sent.clear(); n2.float_started(wait=True)
+        assert (sent[0]["priority"], sent[0]["retry"], sent[0]["expire"]) == (2, 60, 3600), sent      # an emergency: Pushover needs retry and expire
+        for bad in (("nope", None, None), ("float", "boom", None), ("float", None, 3)):
             try:
                 n2.test(*bad)
                 raise AssertionError(bad)

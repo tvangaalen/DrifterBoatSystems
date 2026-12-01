@@ -883,7 +883,9 @@ class PushHooksTest(unittest.TestCase):
         self.w.command({"action": "push_alarm_test", "sound": "echo"}); self.assertEqual(self.n.calls[-1], ("test_alarm", "echo"))
         self.w.command({"action": "push_test", "key": "drag", "sound": "siren", "priority": 1})          # drag not as an emergency: a normal test
         self.assertEqual(self.n.calls[-1], ("test", "⚓ Test: Anchor drag", 1, "siren"))
-        for bad in ({"key": "drag"}, {"key": "drag", "priority": 2}, {"key": "nope"}, {"key": "gps", "sound": "boom"}, {"key": "gps", "priority": 2}):
+        self.w.command({"action": "push_test", "key": "gps", "sound": "", "priority": 2})               # any alert may be an emergency
+        self.assertEqual(self.n.calls[-1], ("test", "\u2693 Test: GPS position lost", 2, ""))
+        for bad in ({"key": "drag"}, {"key": "drag", "priority": 2}, {"key": "nope"}, {"key": "gps", "sound": "boom"}, {"key": "gps", "priority": 3}):
             with self.assertRaises(ValueError): self.w.command({"action": "push_test", **bad})
 
     def test_priority_and_sound_from_the_settings(self):
@@ -898,7 +900,8 @@ class PushHooksTest(unittest.TestCase):
         self.w.command({"action": "settings", "settings": {"push_on_drag": False}})
         self.drag(30); self.s.run(1, lat=LAT, lon=LON)
         self.assertEqual([c for c in self.n.calls if c[0] in ("alarm", "cleared")], [])                # switched off: no push
-        for bad in ({"push_prio_gps": 2}, {"push_prio_gps": True}, {"push_sound_gps": "boom"}, {"push_prio_drag": 3}, {"push_prio_drag": 1.5}):
+        self.w.command({"action": "settings", "settings": {"push_prio_gps": 2}}); self.assertEqual(self.w.settings["push_prio_gps"], 2)
+        for bad in ({"push_prio_gps": 3}, {"push_prio_gps": True}, {"push_sound_gps": "boom"}, {"push_prio_drag": 3}, {"push_prio_drag": 1.5}):
             with self.assertRaises(ValueError): self.w.command({"action": "settings", "settings": bad})
 
 
@@ -946,20 +949,26 @@ class PushoverTest(unittest.TestCase):
         self.assertEqual((f["priority"], f["retry"], f["expire"]), (2, 30, 600)); self.assertIn("TEST", f["title"])
         self.assertEqual(self.posts[1][0], "receipts/RT/cancel.json")
 
-    def test_shared_keys_win_and_only_drag_is_an_emergency(self):
+    def test_shared_keys_win_and_every_alert_may_be_an_emergency(self):
         shared = Path(self.dir.name, "shared.json"); shared.write_text(json.dumps({"app_token": "s" * 30, "user_key": "t" * 30}), encoding="utf-8")
         p = Pushover(self.f, None, start=False, shared=shared); p.BACKOFF_S = (0, 0, 0); self.p = p
         p.alarm("gps", "GPS", "lost", 1000, priority=2, sound="bike"); p.alarm("drag", "Drag", "x", 1000, priority=2, sound="siren")
         p.alarm("drag", "Drag", "x", 1000, priority=-1); p.alarm("drag", "Drag", "x", 1000, priority=5)
-        self.run_queue([{"status": 1}, {"status": 1, "receipt": "R"}, {"status": 1}, {"status": 1, "receipt": "R2"}])
+        self.run_queue([{"status": 1, "receipt": "RG"}, {"status": 1, "receipt": "R"}, {"status": 1}, {"status": 1, "receipt": "R2"}])
         a, b, c, d = (x[1] for x in self.posts)
-        self.assertEqual((a["token"], a["user"], a["priority"], a["sound"]), ("s" * 30, "t" * 30, 1, "bike"))   # gps: never an emergency
+        self.assertEqual((a["token"], a["user"], a["priority"], a["sound"], a["retry"]), ("s" * 30, "t" * 30, 2, "bike", 30))   # gps too
         self.assertEqual((b["priority"], b["sound"]), (2, "siren"))
         self.assertEqual((c["priority"], "retry" in c, d["priority"]), (-1, False, 2))                 # drag: its own setting, at most 2
 
-    def test_gps_lost_is_high_priority_not_emergency(self):
+    def test_gps_lost_is_high_priority_by_default(self):
         self.p.alarm("gps", "GPS", "lost", 1000); self.run_queue([{"status": 1}])
         self.assertEqual(self.posts[0][1]["priority"], 1); self.assertNotIn("retry", self.posts[0][1])
+
+    def test_an_emergency_test_is_short_and_can_be_stopped(self):
+        self.p.test("Test: GPS", priority=2); self.p.cancel("test")
+        self.run_queue([{"status": 1, "receipt": "RT"}, {"status": 1}])
+        f = self.posts[0][1]
+        self.assertEqual((f["priority"], f["retry"], f["expire"]), (2, 30, 600)); self.assertEqual(self.posts[1][0], "receipts/RT/cancel.json")
 
     def test_network_errors_are_retried(self):
         self.p.alarm("drag", "Anchor drag", "x", 1000)

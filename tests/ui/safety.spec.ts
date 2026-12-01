@@ -140,12 +140,20 @@ test("Overview: the BoatGuard tile's Arm camera now is sent at once; Disarm asks
   expect(errors).toEqual([]);
 });
 
-test("Anchor drag push: Emergency by default, its priority can be changed (asks first, Keep it an emergency); the others never Emergency", async ({ page }) => {
+test("Anchor drag push: Emergency by default, its priority can be changed (asks first, Keep it an emergency); every alert may be an emergency", async ({ page }) => {
   const posts: Posted[] = [];
   const errors = await setUp(page, { posts });
   await open(page, "#anchor", "#aViews [data-aview=settings]");
   await expect(page.locator("#as-push-pri-drag")).toHaveValue("2");
-  await expect(page.locator("#as-push-pri-gps option[value='2']")).toHaveCount(0);
+  await expect(page.locator("#as-push-pri-gps option")).toHaveText(["Lowest", "Quiet", "Normal", "High", "Emergency"]);   // all five, low to high
+  await page.locator("#as-push-pri-gps").selectOption("2");
+  await page.locator("[data-ntest=gps]").click();                                    // an emergency test asks first
+  await expect(dialog(page)).toContainText("Send an emergency test?");
+  await expect(page.locator("#dlgSheet [data-default]")).toHaveText("Cancel");
+  await page.keyboard.press("Escape"); await page.waitForTimeout(300); expect(posts).toEqual([]);
+  await page.locator("[data-ntest=gps]").click(); await page.locator("#dlgSheet button:not([data-default])").click();
+  await expect.poll(() => posts.at(-1)?.body).toMatchObject({ action: "push_test", key: "gps", priority: 2 });
+  await page.locator("#as-push-pri-gps").selectOption("1"); posts.length = 0;
   await page.locator("#as-push-pri-drag").selectOption("1");
   await page.locator("[data-ntest=drag]").click();                                   // not an emergency now: a normal test push
   await expect.poll(() => posts.at(-1)?.body).toMatchObject({ action: "push_test", key: "drag", priority: 1 });
@@ -296,10 +304,15 @@ test("Pushover: the keys are typed hidden and sent once, the page only shows the
   await expect.poll(() => posts.length).toBe(2);
   expect((posts[1].body as any).prefs.back).toEqual({ on: true, priority: -1, sound: "bike" });
   await expect(page.locator("#saon-down")).toBeChecked();                           // every alert has its own switch
-  await expect(page.locator("#sapri-back option[value='2']")).toHaveCount(0);     // no emergency for the gateway's alerts
+  await expect(page.locator("#sapri-back option")).toHaveText(["Lowest", "Quiet", "Normal", "High", "Emergency"]);   // emergency too
   await page.locator("#sysAlertRows [data-ntest=down]").click();                   // each alert has its own Test
   await expect.poll(() => posts.at(-1)?.url).toBe("/api/alerts/test");
   expect(posts.at(-1)!.body).toEqual({ event: "down", sound: "", priority: 0 });
+  const n = posts.length;
+  await page.locator("#sapri-down").selectOption("2"); await page.locator("#sysAlertRows [data-ntest=down]").click();
+  await expect(dialog(page)).toContainText("Send an emergency test?");          // as an emergency it asks first
+  await expect(page.locator("#dlgSheet [data-default]")).toHaveText("Cancel");
+  await page.keyboard.press("Escape"); await page.waitForTimeout(300); expect(posts.length).toBe(n);
 });
 
 test("BoatGuard: Monitoring and Settings; the camera test and the log are on Settings, with a Test per notification", async ({ page }) => {

@@ -21,6 +21,8 @@ $("dialog").addEventListener("click", e => {
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && dlgResolve && !$("dlgSheet").dataset.lock) closeSheet(null); });
 // confirm(): the safe answer is the default button, Escape and tapping outside also choose it.
+/** Before a test as an emergency (it repeats on the phone): asks first, Cancel the default. @param {string} how */
+export const emergencyTest = how => confirm({title: "Send an emergency test?", text: `Your phone repeats it ${how} until you tap Acknowledge in Pushover.`, ok: "Send emergency test", cancel: "Cancel"});
 /** @typedef {{title: string, text?: string, note?: string, items?: string[], ok?: string, cancel?: string, danger?: boolean, safeDefault?: boolean}} ConfirmOptions */
 /** @param {ConfirmOptions} opts @returns {Promise<boolean>} */
 export async function confirm({title, text, note, items, ok = "OK", cancel = "Cancel", danger = false, safeDefault = true}) {

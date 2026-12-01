@@ -165,6 +165,7 @@ class Watchdog:
            "anchor": "The anchor alarm and its push alerts are off while it is down."}
     HIGH = {"energy", "anchor"}                          # their own message, priority 1 by default: sounds even in quiet hours
     EVENTS = {"down_high": "Energy or anchor watch down", "down": "Another system down", "back": "System back"}
+    EMERGENCY_RETRY_S, EMERGENCY_EXPIRE_S, TEST_EXPIRE_S = 60, 3600, 120   # an emergency alert repeats every 60 s, at most 1 h (a test 2 min)
     DEFAULTS = {"down_high": {"on": True, "priority": 1, "sound": ""}, "down": {"on": True, "priority": 0, "sound": ""}, "back": {"on": True, "priority": 0, "sound": ""}}
 
     def __init__(self, sup, key_file, clock=time.time, send=None, shared=None):
@@ -185,11 +186,11 @@ class Watchdog:
     def prefs(self) -> dict:
         try: cur = json.loads(self.prefs_file.read_text(encoding="utf-8"))
         except (OSError, ValueError): cur = {}
-        try: return pushover.clean_prefs(cur if isinstance(cur, dict) else {}, self.DEFAULTS)
-        except ValueError: return pushover.clean_prefs(None, self.DEFAULTS)
+        try: return pushover.clean_prefs(cur if isinstance(cur, dict) else {}, self.DEFAULTS, emergency=self.DEFAULTS)
+        except ValueError: return pushover.clean_prefs(None, self.DEFAULTS, emergency=self.DEFAULTS)
 
     def set_prefs(self, body) -> dict:
-        new = pushover.clean_prefs(body, self.DEFAULTS, self.prefs())
+        new = pushover.clean_prefs(body, self.DEFAULTS, self.prefs(), emergency=self.DEFAULTS)     # any alert may be an emergency (2026-12-01)
         self.prefs_file.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.prefs_file.with_suffix(".tmp"); tmp.write_text(json.dumps(new), encoding="utf-8"); tmp.replace(self.prefs_file)
         log.info("alert notifications: %s", ", ".join(f"{e} priority {v['priority']} sound {v['sound'] or 'app default'}" for e, v in new.items()))
@@ -208,6 +209,8 @@ class Watchdog:
         if not k: log.warning("alert not sent (no Pushover keys in %s): %s", self.key_file, message); return
         p = pref or self.prefs()[event]
         fields = {"token": k["token"], "user": k["user"], "title": title, "message": message, "priority": p["priority"]}
+        if p["priority"] == 2:            # emergency: repeats until acknowledged in Pushover; a test only briefly (as BoatGuard does)
+            fields.update(retry=self.EMERGENCY_RETRY_S, expire=self.TEST_EXPIRE_S if force else self.EMERGENCY_EXPIRE_S)
         if p["sound"]: fields["sound"] = p["sound"]
         try: pushover.post("messages.json", fields, agent=f"Drifter/{VERSION}"); self.error = None
         except (OSError, pushover.PushoverError) as e: self.error = str(e); log.warning("alert not sent: %s", e)
@@ -242,7 +245,7 @@ class Watchdog:
             if event not in self.EVENTS: raise ValueError(f"unknown alert {event}")
             cur = self.prefs()[event]
             p = pushover.clean_prefs({event: {"priority": cur["priority"] if priority is None else priority, "sound": cur["sound"] if sound is None else sound}},
-                                     self.DEFAULTS, self.prefs())[event]
+                                     self.DEFAULTS, self.prefs(), emergency=self.DEFAULTS)[event]
             self._post(f"Drifter: test of \"{self.EVENTS[event]}\"", "This is how this alert arrives.", event, force=True, pref=p)
         if self.error: raise ValueError(self.error)
 
@@ -250,7 +253,7 @@ class Watchdog:
         return {"configured": self.keys() is not None, "file": str(self.key_file), "error": self.error,
                 "down": sorted(self.alerted), "after_min": self.DOWN_S // 60, "source": self.key_source(),
                 "shared": pushover.masked(self.shared) if self.shared else None, "events": self.EVENTS, "prefs": self.prefs(),
-                "sound_options": pushover.SOUNDS, "priority_options": {k: v for k, v in pushover.PRIORITIES.items() if k < 2}}
+                "sound_options": pushover.SOUNDS, "priority_options": dict(pushover.PRIORITIES)}
 
     def start(self) -> None:
         def loop():

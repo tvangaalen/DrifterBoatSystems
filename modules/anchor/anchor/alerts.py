@@ -13,7 +13,7 @@ class Pushover:
 
     Keys: the shared <DRIFTER_DATA>\\pushover.json (the System page, `shared`), else the module's own older file; both
     {"app_token": "...", "user_key": "..."}, local and never committed. Priority and sound come with each alarm (settings);
-    anchor drag is always an emergency.
+    any alert may be an emergency (the user's choice of 2026-12-01); anchor drag is one by default.
     Messages go out from one worker thread, in order, with retries, so a slow or absent internet link never delays the
     alarm checks. An emergency message (priority 2) repeats on the phone until it is acknowledged; its receipt is kept
     so it can be cancelled when the alarm clears, is silenced in the app, or the anchor is raised.
@@ -55,13 +55,13 @@ class Pushover:
     def configured(self): return self.cfg is not None
 
     def alarm(self, key, title, message, when, priority=None, sound=None):
-        # only drag may be an emergency (its own setting, emergency by default); every other alert is at most high (1)
-        p = max(-2, min(2, 2 if priority is None else int(priority))) if key == "drag" else min(1, self.PRIORITY.get(key, 1) if priority is None else int(priority))
+        # every alert's priority is its setting (-2..2); an emergency is cancelled by its receipt when the alarm clears
+        p = max(-2, min(2, self.PRIORITY.get(key, 1) if priority is None else int(priority)))
         self.q.put(("send", key, {"title": title, "message": message, "priority": p, "timestamp": int(when), **({"sound": sound} if sound else {})}))
 
     def cleared(self, key, title, message, when, priority=0, sound=None):
         self.q.put(("cancel", key, None))
-        self.q.put(("send", None, {"title": title, "message": message, "priority": min(1, int(priority)), "timestamp": int(when), **({"sound": sound} if sound else {})}))
+        self.q.put(("send", None, {"title": title, "message": message, "priority": max(-2, min(2, int(priority))), "timestamp": int(when), **({"sound": sound} if sound else {})}))
 
     def cancel(self, key=None):
         """Stops the repeating emergency for one alarm, or (no key) for all of them."""
@@ -75,8 +75,11 @@ class Pushover:
                                                 "in Pushover (or press Stop test alarm), at most 10 minutes."}))
 
     def test(self, title=None, priority=0, sound=None):
-        """A test message; with a title, one alert's test with its priority (never emergency) and sound."""
-        self.q.put(("send", None, {"title": title or "Anchor Watch test", "priority": min(1, int(priority)), "timestamp": int(time.time()), **({"sound": sound} if sound else {}),
+        """A test message; with a title, one alert's test with its priority and sound. As an emergency it is a short one
+        (TEST_EXPIRE_S) that Stop test alarm cancels, like the test alarm."""
+        p = max(-2, min(2, int(priority)))
+        self.q.put(("send", "test" if p == 2 else None, {"title": title or "Anchor Watch test", "priority": p, "timestamp": int(time.time()), **({"sound": sound} if sound else {}),
+                                   **({"expire": self.TEST_EXPIRE_S} if p == 2 else {}),
                                    "message": "This is how this alert arrives." if title else
                                    "Push alerts work. Anchor drag alarms arrive as emergency alerts that repeat until acknowledged."}))
 

@@ -64,7 +64,7 @@ class WatchdogTest(unittest.TestCase):
         self.assertEqual(self.dog.prefs()["down_high"], {"on": True, "priority": 1, "sound": ""})
         self.dog.set_prefs({"back": {"priority": -1, "sound": "bike"}})
         self.assertEqual(self.dog.prefs()["back"], {"on": True, "priority": -1, "sound": "bike"}); self.assertEqual(self.dog.prefs()["down"]["priority"], 0)
-        for bad in ({"back": {"priority": 2}}, {"back": {"sound": "boom"}}, {"other": {}}, {"back": {"priority": True}}):
+        for bad in ({"back": {"priority": 3}}, {"back": {"sound": "boom"}}, {"other": {}}, {"back": {"priority": True}}):
             with self.assertRaises(ValueError): self.dog.set_prefs(bad)
         posted = []
         self.dog.key_file.parent.mkdir(exist_ok=True); self.dog.key_file.write_text(json.dumps({"token": "a" * 30, "user": "b" * 30}))  # privacy: ok
@@ -78,7 +78,12 @@ class WatchdogTest(unittest.TestCase):
             self.dog.test("down_high", "siren", -1)                                        # one alert, with the choices on the page
             self.assertEqual((posted[-1]["priority"], posted[-1]["sound"]), (-1, "siren")); self.assertIn("Energy or anchor watch down", posted[-1]["title"])
             self.dog.test("back"); self.assertEqual(posted[-1]["priority"], -1)            # its saved priority (set above)
-        for bad in (("nope", None, None), ("down", "boom", None), ("down", None, 2)):
+            self.assertNotIn("retry", posted[-1])
+            self.dog.test("down", None, 2)                                                  # an emergency test: repeats briefly
+            self.assertEqual((posted[-1]["priority"], posted[-1]["retry"], posted[-1]["expire"]), (2, 60, 120))
+            self.dog.set_prefs({"down": {"priority": 2}}); self.dog._post("t", "m", "down")   # any alert may be an emergency
+            self.assertEqual((posted[-1]["priority"], posted[-1]["retry"], posted[-1]["expire"]), (2, 60, 3600))
+        for bad in (("nope", None, None), ("down", "boom", None), ("down", None, 3)):
             with self.assertRaises(ValueError): self.dog.test(*bad)
         with self.assertRaises(ValueError): self.dog.set_prefs({"back": {"on": "no"}})
 

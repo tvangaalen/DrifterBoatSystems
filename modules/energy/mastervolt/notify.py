@@ -1,6 +1,6 @@
 """Phone notifications through Pushover (https://pushover.net/api): "Chargers switched to float" when Float protection
 starts, and "Shore power ON" / "Shore power OFF" when shore power has been connected or disconnected for 30 s (a flicker
-is ignored; the state found after a start is the baseline, not a change). Priority (normal by default, never emergency)
+is ignored; the state found after a start is the baseline, not a change). Priority (normal by default; emergency allowed since 2026-12-01)
 and sound per notification are the user's choice on the Energy settings page.
 
 The on/off switches and the priority and sound are kept in its own small file (data/notifications.json), not in the
@@ -34,7 +34,8 @@ SWITCHES = ("float_notification", "shore_notification")
 SWITCH_EVENT = {"float_notification": "float", "shore_notification": "shore"}
 EVENTS = {"float": "Chargers switched to float", "shore": "Shore power ON / OFF"}
 PREF_DEFAULTS = {"float": {"priority": 0, "sound": ""}, "shore": {"priority": 0, "sound": ""}}
-PRIORITIES = (-2, -1, 0, 1)      # Lowest, Quiet, Normal, High: never emergency
+PRIORITIES = (-2, -1, 0, 1, 2)   # Lowest, Quiet, Normal, High, Emergency (the user's choice of 2026-12-01)
+EMERGENCY_RETRY_S, EMERGENCY_EXPIRE_S, TEST_EXPIRE_S = 60, 3600, 120   # emergency: repeats every 60 s until acknowledged, at most 1 h (a test 2 min)
 SOUNDS = ["", "pushover", "bike", "bugle", "cashregister", "classical", "cosmic", "falling", "gamelan", "incoming",
           "intermission", "magic", "mechanical", "pianobar", "siren", "spacealarm", "tugboat", "alien", "climb",
           "persistent", "echo", "updown", "vibrate", "none"]
@@ -55,7 +56,7 @@ def clean_prefs(body, current: dict | None = None) -> dict:
         if "priority" in v:
             pr = v["priority"]
             if isinstance(pr, bool) or not isinstance(pr, (int, float)) or pr != int(pr) or int(pr) not in PRIORITIES:
-                raise ValueError(f"{e}: priority must be -2, -1, 0 or 1")
+                raise ValueError(f"{e}: priority must be -2, -1, 0, 1 or 2")
             out[e]["priority"] = int(pr)
         if "sound" in v:
             if v["sound"] not in SOUNDS:
@@ -159,6 +160,8 @@ class Notifier:
             raise ValueError("Pushover is not set up (no keys)")
         fields = {"token": keys[0], "user": keys[1], "title": f'Drifter energy: test of "{EVENTS[event]}"', "message": "This is how this notification arrives.",
                   "priority": pref["priority"], "timestamp": int(time.time())}
+        if pref["priority"] == 2:
+            fields.update(retry=EMERGENCY_RETRY_S, expire=TEST_EXPIRE_S)
         if pref["sound"]:
             fields["sound"] = pref["sound"]
         try:
@@ -209,6 +212,8 @@ class Notifier:
     def _send(self, keys, title: str, message: str, pref: dict | None = None) -> None:
         pref = pref or {"priority": 0, "sound": ""}
         fields = {"token": keys[0], "user": keys[1], "title": title, "message": message, "priority": pref["priority"], "timestamp": int(time.time())}
+        if pref["priority"] == 2:                     # required by Pushover for an emergency
+            fields.update(retry=EMERGENCY_RETRY_S, expire=EMERGENCY_EXPIRE_S)
         if pref["sound"]:
             fields["sound"] = pref["sound"]
         for delay in (0, 5, 15, 45):

@@ -376,8 +376,9 @@ select.field{padding-right:30px;-webkit-appearance:none;appearance:none;backgrou
 .maptop .seg{flex:none;background:var(--card);box-shadow:0 2px 8px rgba(0,0,0,.18)}.maptop .seg button{min-height:34px;padding:0 8px;font-size:12.5px}
 @container (max-width:520px){.maptop{left:8px;right:8px;gap:4px}.maprow{gap:4px}.maprow .btn{padding:0 5px;font-size:12.5px}.maprow .btn .i{display:none}.maptop .seg button{padding:0 5px;font-size:12px}}
 @container (max-width:350px){.maprow .btn{font-size:11.5px;padding:0 4px}.maptop .seg button{padding:0 4px;font-size:11px}}
-.movebar{position:absolute;z-index:600;left:10px;right:10px;bottom:22px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+.movebar{position:absolute;z-index:1000;left:10px;right:10px;bottom:22px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.25)}
 .movebar .btns{margin-top:8px;align-items:center}
+.map.moving .leaflet-bottom,.map.moving .mapinfo{visibility:hidden}   /* Move anchor: zoom, scale and credits would sit over its buttons */
 .trackbar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:0 4px}
 .tiles{margin-top:12px;display:flex;flex-direction:column;gap:12px}
 .stats.tilegrid{grid-template-columns:repeat(2,minmax(0,1fr))}
