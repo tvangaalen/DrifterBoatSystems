@@ -39,6 +39,7 @@
   kept for a day
 - Energy: a mode switched on by itself when shore power comes on (Generator or Marina, off by default, a setting with
   its own switch; asks first when switched on); the anchor map's scale no longer partly white in Night
+- Docs: remote access is Tailscale (boat PC routes only 192.168.1.166/32); the app stays LAN-only
 
 ## 1.4
 
