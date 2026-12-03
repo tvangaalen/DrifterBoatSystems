@@ -37,6 +37,8 @@
   shown enlarged, so full screen on a PC stays a photo
 - Anchor map Sat: a new tile address (?v=2), so browsers fetch the tiles again instead of the grey placeholders they
   kept for a day
+- Energy: a mode switched on by itself when shore power comes on (Generator or Marina, off by default, a setting with
+  its own switch; asks first when switched on); the anchor map's scale no longer partly white in Night
 
 ## 1.4
 
