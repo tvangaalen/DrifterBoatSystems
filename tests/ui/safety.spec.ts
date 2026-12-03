@@ -214,6 +214,27 @@ test("Overview: Drop anchor & start watch asks the distance ahead (30 m) and the
   await expect.poll(() => posts.map(p => [p.url, p.body])).toEqual([["/api/anchor/api/command", { action: "drop", mode: "ahead", distance: 35, radius: 60 }]]);
 });
 
+test("Energy settings: a mode at shore power is off by default; switching it on asks first (Cancel the default) and lists what the mode does", async ({ page }) => {
+  const posts: Posted[] = [];
+  const errors = await setUp(page, { posts });
+  await open(page, "#power", "#eViews [data-view=settings]");
+  const sw = page.locator("#esa-on");
+  await expect(sw).not.toBeChecked();
+  await expect(page.locator("#esa-mode option")).toHaveText(["Generator", "Marina"]);   // the two modes that switch the Charger House on
+  await sw.click({ force: true });
+  await expect(dialog(page)).toContainText("Switch on Generator mode at shore power?");
+  await expect(dialog(page)).toContainText("Charger House ON");
+  await expect(page.locator("#dlgSheet [data-default]")).toHaveText("Cancel");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#dialog")).not.toHaveClass(/open/);
+  await expect(sw).not.toBeChecked(); expect(posts).toEqual([]);
+  await sw.click({ force: true }); await page.locator("#dlgSheet button:not([data-default])").click();
+  await expect.poll(() => posts.map(p => [p.url, p.body])).toEqual([["/api/power/api/shore-auto", { on: true }]]);
+  await page.locator("#esa-mode").selectOption("marina");
+  await expect.poll(() => posts.at(-1)?.body).toEqual({ mode: "marina" });
+  expect(errors).toEqual([]);
+});
+
 test("Switch all systems off: default is Leave on, and declining sends nothing", async ({ page }) => {
   const posts: Posted[] = [];
   await setUp(page, { posts });

@@ -33,6 +33,25 @@ def test_notification(req: NotificationTestReq, svc: Services = Depends(services
         raise HTTPException(400, str(e)) from None
 
 
+class ShoreAutoReq(BaseModel):
+    on: bool | None = None
+    mode: str | None = None          # generator or marina
+
+
+@router.get("/api/shore-auto")
+def get_shore_auto(svc: Services = Depends(services)):
+    """The mode switched on by itself when shore power comes on (shore_auto.py), off by default."""
+    return svc.shore_auto.status()
+
+
+@router.post("/api/shore-auto")
+def set_shore_auto(req: ShoreAutoReq, svc: Services = Depends(services)):
+    try:
+        return svc.shore_auto.set(req.model_dump(exclude_none=True))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
 @router.get("/api/notifications")
 def get_notifications(svc: Services = Depends(services)):
     return svc.notifier.status()

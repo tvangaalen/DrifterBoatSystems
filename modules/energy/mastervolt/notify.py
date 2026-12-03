@@ -180,22 +180,37 @@ class Notifier:
         """Float protection just latched. Sends the notification when it is switched on and the keys are there."""
         self._notify("float_notification", FLOAT_MESSAGE, wait)
 
-    def shore_seen(self, connected, now: float | None = None, wait: bool = False) -> None:
+    def shore_seen(self, connected, now: float | None = None, wait: bool = False) -> bool | None:
         """One reading of shore power (every 10 s, from the history recorder). A new state counts once it has lasted
-        SHORE_STABLE_SECONDS; the first stable state is the baseline. An unknown reading (None) changes nothing."""
+        SHORE_STABLE_SECONDS; the first stable state is the baseline. An unknown reading (None) changes nothing.
+        Returns the new state when it changed (not for the baseline), else None (shore_auto.py acts on True)."""
         if connected is None:
-            return
+            return None
         connected, now = bool(connected), time.time() if now is None else now
         if connected == self._shore_state:
             self._shore_seen = None
-            return
+            return None
         if self._shore_seen is None or self._shore_seen[0] != connected:
             self._shore_seen = (connected, now)
         if now - self._shore_seen[1] < SHORE_STABLE_SECONDS:
-            return
+            return None
         was, self._shore_state, self._shore_seen = self._shore_state, connected, None
-        if was is not None:
-            self._notify("shore_notification", f"Shore power {'ON' if connected else 'OFF'}", wait)
+        if was is None:
+            return None
+        self._notify("shore_notification", f"Shore power {'ON' if connected else 'OFF'}", wait)
+        return connected
+
+    def shore_auto_result(self, message: str, wait: bool = False) -> None:
+        """What the automatic mode at shore power did (shore_auto.py): with the shore power notification's priority and
+        sound, also when that notification is switched off - the boat changed its own switches."""
+        keys = self.keys()
+        if keys is None:
+            self.last_error = "Pushover is not set up (no pushover.json)"
+            return
+        t = threading.Thread(target=self._send, args=(keys, "Drifter energy", message, self.prefs()["shore"]), daemon=True, name="energy-push")
+        t.start()
+        if wait:
+            t.join()
 
     def _notify(self, key: str, message: str, wait: bool) -> None:
         if not self.enabled(key):

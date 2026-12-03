@@ -24,6 +24,7 @@ from .history.service import HistoryService
 from .masterbus.service import MasterBusService
 from .notify import Notifier
 from .reports.service import BatteryHealthReports
+from .shore_auto import ShoreAuto
 from .soc import cell_voltage_stats, house_soc, max_age_seconds
 
 log = logging.getLogger("mastervolt")
@@ -44,6 +45,8 @@ class Services:
         # file (DRIFTER_DATA/anchor/pushover.json); never in a test or a checkout
         self.notifier = Notifier(paths.data, paths.runtime.parent / "anchor" / "pushover.json" if paths.runtime else None,
                                  shared=paths.runtime.parent / "pushover.json" if paths.runtime else None)
+        # shore power on: the chosen mode (off by default), through the same verified path as the Control page's buttons
+        self.shore_auto = ShoreAuto(paths.data, lambda mode: self.masterbus.controls.set_operating_mode(mode), self.notifier.shore_auto_result)
         self._stop = threading.Event()
         self._recorder_thread: threading.Thread | None = None
         float_protection = self.masterbus.float_protection
@@ -68,6 +71,12 @@ class Services:
 
     def house_soc(self) -> float | None:
         return self.house_soc_details()["soc"]
+
+    def _dashboard_seen(self, data: dict) -> None:
+        """Each dashboard reading of the history recorder: the shore power notification, and the automatic mode when
+        shore power has just come on."""
+        if self.notifier.shore_seen(((data.get("sources") or {}).get("shore") or {}).get("connected")) is True:
+            self.shore_auto.shore_connected()
 
     def _float_started(self) -> None:
         """Float protection freshly latched: every battery to 100 % and the phone notification, each in its own thread."""
@@ -100,7 +109,7 @@ class Services:
             log.warning("Balancer Bluetooth did not start: %s", exc)
         self._stop.clear()
         recorder = HistoryRecorder(self.history, self.masterbus, self.bms, self.balancers, self.house_soc, self._stop,
-                                   on_dashboard=lambda data: self.notifier.shore_seen(((data.get("sources") or {}).get("shore") or {}).get("connected")))
+                                   on_dashboard=self._dashboard_seen)
         self._recorder_thread = threading.Thread(target=recorder.run, daemon=True, name="measurement-history")
         self._recorder_thread.start()
         threading.Thread(target=self.history.refresh_chart_cache, daemon=True, name="history-chart-cache").start()

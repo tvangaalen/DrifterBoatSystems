@@ -26,7 +26,7 @@ const SETTINGS = [   // [key, label, hint, min, max, step, unit] — the server'
   ["history_retention_days", "Keep history", "Lowering this deletes older history", 1, 365, 1, "days"],
 ];
 const NOTIF_EV = {float: ["Chargers switched to float", "When Float protection starts"], shore: ["Shore power ON / OFF", "When shore power has been connected or disconnected for 30 s"]};
-let notif = null, alarmData = null, view = "batt", bms = null, bal = null, settings = null, setDirty = false, notifDirty = false, limitDraft = null, coord = null, bleEv = null, hstat = null, report = null, reportT = null, hours = 24, chart = null, contrib = null, chartT = 0, chartFor = null;
+let shoreAuto = null, notif = null, alarmData = null, view = "batt", bms = null, bal = null, settings = null, setDirty = false, notifDirty = false, limitDraft = null, coord = null, bleEv = null, hstat = null, report = null, reportT = null, hours = 24, chart = null, contrib = null, chartT = 0, chartFor = null;
 const busy = new Set();
 const zoom = [0, 1000];     // History: the part of the period shown, in thousandths (two-handled slider; all charts and the totals)
 let zoomRaf = 0, contribT = 0, contribFor = "";     // contribFor: the zoomed part the totals are for ("" = the whole period)
@@ -55,7 +55,7 @@ const m = {
       }
     }
     if (D.visibleIs("power") && view === "settings" && !setDirty) jobs.push(D.api("power", "/api/settings").then(d => settings = d).catch(() => {}),
-      D.api("power", "/api/notifications").then(d => notif = d).catch(() => {}));
+      D.api("power", "/api/notifications").then(d => notif = d).catch(() => {}), D.api("power", "/api/shore-auto").then(d => shoreAuto = d).catch(() => {}));
     await Promise.all(jobs);
   },
   badge() {
@@ -724,8 +724,17 @@ function renderSettings() {
     <div class="row"><span class="hint" id="eSetMsg"></span><button class="btn" type="submit" id="eSetSave" disabled>Save</button></div></div></form>
     <div class="u-maxw-720 u-mt-12 card"><div class="hd"><h3>Notifications</h3>${notif && !notif.pushover_configured ? '<span class="warnc">Pushover is not set up on the boat PC</span>' : ""}</div><div class="rows">
       ${notif && notif.prefs ? `${D.notifyRows("enp-", NOTIF_EV, notif.prefs, {test: true})}
-      <div class="row"><span class="hint" id="enpMsg">${notifDirty ? "Unsaved changes" : "Priority and sound of each notification"}</span><button class="btn" type="button" id="enpSave" ${notifDirty ? "" : "disabled"}>Save</button></div>` : ""}</div></div>`;
+      <div class="row"><span class="hint" id="enpMsg">${notifDirty ? "Unsaved changes" : "Priority and sound of each notification"}</span><button class="btn" type="button" id="enpSave" ${notifDirty ? "" : "disabled"}>Save</button></div>` : ""}</div></div>
+    ${shoreAuto ? shoreAutoCard(shoreAuto) : ""}`;
   validateSettings();
+}
+// Shore power on: the chosen mode switched on by the server by itself (mastervolt/shore_auto.py), off by default.
+function shoreAutoCard(sa) {
+  const name = k => (sa.modes || {})[k] || k, last = sa.last;
+  return `<div class="u-maxw-720 u-mt-12 card"><div class="hd"><h3>Shore power</h3></div><div class="rows">
+    <div class="row"><div class="k"><b>Switch a mode on at shore power</b><small>When shore power (or the generator) has been on for 30 s, the mode below is switched on by itself, through the same checked steps as the Control page. Not after a restart; a short flicker is ignored.</small></div>${D.sw("esa-on", sa.on, 'aria-label="Switch a mode on at shore power"')}</div>
+    <div class="row col"><div class="k"><b>Mode</b><small>${esc(MODES[sa.mode].join(" · "))}</small></div><select class="field" id="esa-mode" aria-label="Mode at shore power">${Object.keys(sa.modes || {}).map(k => `<option value="${k}" ${k === sa.mode ? "selected" : ""}>${esc(name(k))}</option>`).join("")}</select></div>
+    ${last ? `<div class="row"><span class="hint">Last time ${esc(D.dayTime(last.t))}: ${last.ok ? `${esc(name(last.mode))} mode switched on` : `<span class="badc">${esc(name(last.mode))} mode not switched on: ${esc(last.error)}</span>`}</span></div>` : ""}</div></div>`;
 }
 function readSettings() {
   const o = {...settings};     // settings the page does not show (bms_popup_seconds) keep their saved value: the server wants them all
@@ -760,12 +769,21 @@ async function control(id, fn, okMsg) {
 }
 async function onChange(e) {
   const el = e.target;
+  if (el.id === "esa-mode") return control("esa-mode", async () => { shoreAuto = await D.api("power", "/api/shore-auto", {mode: el.value}); $("eSet").dataset.built = ""; },
+    `At shore power: ${(shoreAuto && shoreAuto.modes || {})[el.value] || el.value} mode`);
   if (el.id && el.id.startsWith("enp-")) { notifDirty = true; $("enpSave").disabled = false; $("enpMsg").textContent = "Unsaved changes"; return; }
   if (!el.matches('input[type="checkbox"]') || el.closest("#eSetForm")) return;
   const want = el.checked; el.checked = !want;                 // keep showing the real state until the server reads it back
   const id = el.id, d = m.state.data;
   if (id === "en-shore") return control(id, async () => { notif = await D.api("power", "/api/notifications", {shore_notification: want}); $("eSet").dataset.built = ""; },
     `Shore power notification ${want ? "on" : "off"}`);
+  if (id === "esa-on") {     // switching it on lets the boat change its own switches: asks first (Cancel the default)
+    const mode = shoreAuto ? shoreAuto.mode : "generator", nm = (shoreAuto && shoreAuto.modes || {})[mode] || mode;
+    if (want && !(await D.confirm({title: `Switch on ${nm} mode at shore power?`, items: MODES[mode],
+      note: `When shore power has been on for 30 s, ${nm} mode is switched on by itself. You get a push message with the result.`, ok: "Switch on", cancel: "Cancel"}))) return;
+    return control(id, async () => { shoreAuto = await D.api("power", "/api/shore-auto", {on: want}); $("eSet").dataset.built = ""; },
+      `${nm} mode at shore power ${want ? "on" : "off"}`);
+  }
   if (id === "en-float") return control(id, async () => { notif = await D.api("power", "/api/notifications", {float_notification: want}); $("eSet").dataset.built = ""; },
     `Float protection notification ${want ? "on" : "off"}`);
   if (id === "ec-inverter") return control(id, () => D.api("power", "/api/control/inverter", {enabled: want}), `Inverter ${want ? "ON" : "OFF"}`);

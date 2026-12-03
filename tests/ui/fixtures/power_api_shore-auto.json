@@ -1,0 +1,1 @@
+{"note": "privacy: ok - made-up data from tools/mock_upstreams.py", "status": 200, "type": "application/json", "body": "{\"on\": false, \"mode\": \"generator\", \"modes\": {\"generator\": \"Generator\", \"marina\": \"Marina\"}, \"last\": null}"}

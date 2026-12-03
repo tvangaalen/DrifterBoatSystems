@@ -354,7 +354,7 @@ select.field{padding-right:30px;-webkit-appearance:none;appearance:none;backgrou
 /* Leaflet's own hover, focus and disabled colours (white) and its scale bar follow the theme too (night: no white) */
 .map .leaflet-bar a,.map .leaflet-bar a:hover,.map .leaflet-bar a:focus,.map .leaflet-bar a.leaflet-disabled{background:var(--card);color:var(--fg);border-color:var(--line)}
 .map .leaflet-bar a.leaflet-disabled{color:var(--muted)}
-.map .leaflet-control-scale-line{background:color-mix(in srgb,var(--card) 80%,transparent);color:var(--fg);border-color:var(--fg)}
+.map .leaflet-control-scale-line{background:color-mix(in srgb,var(--card) 80%,transparent);color:var(--fg);border-color:var(--fg);text-shadow:none}   /* Leaflet's white text shadow showed in Night */
 .boaticon{color:var(--accent)}
 :root[data-theme="night"] .boaticon{color:var(--fg)}
 
