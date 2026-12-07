@@ -40,6 +40,10 @@
 - Energy: a mode switched on by itself when shore power comes on (Generator or Marina, off by default, a setting with
   its own switch; asks first when switched on); the anchor map's scale no longer partly white in Night
 - Docs: remote access is Tailscale (boat PC routes only 192.168.1.166/32); the app stays LAN-only
+- Energy history: the charts run on where data is missing (a straight line, dimmed, 'no data'), e.g. when the BMS units
+  were out of reach; BoatGuard starts again after a power loss left its state file unreadable (kept aside, defaults
+  used; files now flushed to disk before they replace the old one); a pop-up no longer takes the focus from a field
+  tapped in its first frame (the flaky Drop anchor test)
 
 ## 1.4
 
