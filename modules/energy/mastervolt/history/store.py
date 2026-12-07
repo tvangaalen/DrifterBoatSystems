@@ -21,6 +21,14 @@ from pathlib import Path
 EXPORT_BATCH = 2000  # rows per batch while streaming the export: memory stays flat however large the history is
 
 
+def _size_or_zero(path) -> int:
+    """A file's size, 0 when it is not there (also when it disappears between looking and measuring)."""
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
 class HistoryStore:
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -134,7 +142,7 @@ class HistoryStore:
         status = {
             "file": self.path.name,
             "size_bytes": os.path.getsize(self.path),
-            "wal_bytes": os.path.getsize(wal_path) if os.path.exists(wal_path) else 0,
+            "wal_bytes": _size_or_zero(wal_path),   # SQLite may remove the -wal file at any moment (CI 2026-12-03)
             "reusable_bytes": free_pages * page_size,
             "disk_free_bytes": shutil.disk_usage(self.path.parent).free,
             "records": records,

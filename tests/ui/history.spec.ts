@@ -141,6 +141,22 @@ test("History: hours without battery data are bridged (the charts run on), dimme
   expect(errors).toEqual([]);
 });
 
+test("History: a series without values (the Alpha Pro silent) leaves the others drawn to the end", async ({ page }) => {
+  const errors = await setUp(page, { theme: "dark" });
+  const fx = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "power_api_history_chart-data__hours=24.json"), "utf8"));
+  const body = JSON.parse(fx.body), t0 = Date.parse(body.cutoff), t1 = Date.parse(body.latest), from = t0 + (t1 - t0) * .7;
+  for (const r of body.dashboard) if (Date.parse(r.captured_at) > from) { r.source_power[1] = null; r.load_power[4] = null; r.load_power[5] = null; }   // as on 2026-12-07
+  await page.route(/\/api\/history\/chart-data/, route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }));
+  await open(page, "#power", "#eViews [data-view=history]");
+  await expect(page.locator("#eChSrc")).toBeVisible();
+  const last = await page.evaluate(() => ["eChSrc", "eChLoad"].map(id => { const o = (document.getElementById(id) as any)._map.opt;
+    return o.series.map((s: any) => s.pts[s.pts.length - 2].v != null); }));
+  expect(last[0]).toEqual([true, false, true]);                  // Charger House and Solar to the end, Alternator not
+  expect(last[1].filter(Boolean).length).toBe(4);                // four consumers to the end, Alt. field and Other DC not
+  expect(await page.evaluate(() => (document.getElementById("eChSrc") as any)._map.opt.gaps.length)).toBe(0);   // not "no data"
+  expect(errors).toEqual([]);
+});
+
 test("History: Alarms shows per battery its episodes, a lane coloured by alarm type, and the types", async ({ page }) => {
   const errors = await setUp(page, { theme: "dark" });
   await open(page, "#power", "#eViews [data-view=history]");

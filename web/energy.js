@@ -477,9 +477,11 @@ function drawChart(canvas, opt) {
   if (opt.zero && lo < 0) { g.strokeStyle = muted; g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(R, Y(0)); g.stroke(); }
   g.save(); g.beginPath(); g.rect(L, T, R - L, B - T); g.clip();
   if (opt.columns) {
-    // one continuous band per series, its edges smooth curves through the bin averages; a bin without every value is a gap
+    // one continuous band per series, its edges smooth curves through the bin averages; a series without a value in a bin
+    // adds nothing there (e.g. Alternator and Other DC while the Alpha Pro is silent, 2026-12-07: the others stay drawn);
+    // only a bin without any value is a gap
     const {n, dt} = opt.bins, bands = opt.series.map((s, k) => [s, k]).filter(([s]) => !s.line);
-    const ok = i => bands.every(([s]) => s.pts[i].v != null), runs = [];
+    const ok = i => bands.some(([s]) => s.pts[i].v != null), runs = [];
     for (let i = 0, a = -1; i <= n; i++) { if (i < n && ok(i)) { if (a < 0) a = i; } else if (a >= 0) { runs.push([a, i - 1]); a = -1; } }
     for (const [a, z] of runs) {
       const xs = [X(opt.t0 + a * dt)]; for (let i = a; i <= z; i++) xs.push(X(opt.t0 + (i + .5) * dt)); xs.push(X(opt.t0 + (z + 1) * dt));
@@ -488,7 +490,7 @@ function drawChart(canvas, opt) {
       const up = idx.map(() => 0), down = idx.map(() => 0);
       for (const [s, k] of bands) {
         const from = [], to = [];
-        idx.forEach((i, j) => { const v = s.pts[i].v * (s.part ?? 1), acc = v >= 0 ? up : down; from.push(acc[j]); acc[j] += v; to.push(acc[j]); });
+        idx.forEach((i, j) => { const v = (s.pts[i].v ?? 0) * (s.part ?? 1), acc = v >= 0 ? up : down; from.push(acc[j]); acc[j] += v; to.push(acc[j]); });
         g.fillStyle = colorOf(s.color, k); g.beginPath();
         smoothPath(g, xs.map((x, j) => [x, Y(to[j])]));
         smoothPath(g, xs.map((x, j) => [x, Y(from[j])]).reverse(), true);
