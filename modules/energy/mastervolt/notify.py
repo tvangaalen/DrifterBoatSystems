@@ -212,6 +212,18 @@ class Notifier:
         if wait:
             t.join()
 
+    def bluetooth_problem(self, message: str, wait: bool = False) -> None:
+        """No battery readings and the automatic Bluetooth adapter restart did not help (bluetooth/recovery.py), or they
+        came back after that: always sent, at Normal priority with the default sound."""
+        keys = self.keys()
+        if keys is None:
+            self.last_error = "Pushover is not set up (no pushover.json)"
+            return
+        t = threading.Thread(target=self._send, args=(keys, "Drifter energy", message), daemon=True, name="energy-push")
+        t.start()
+        if wait:
+            t.join()
+
     def _notify(self, key: str, message: str, wait: bool) -> None:
         if not self.enabled(key):
             return

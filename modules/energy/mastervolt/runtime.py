@@ -4,11 +4,13 @@
 
 * Float protection (MasterBus) reads its cell voltages from the BMS units (Bluetooth) through `house_soc_details`,
 * a fresh Float start sets every battery's SOC to 100% once,
-* the history recorder samples all of them.
+* the history recorder samples all of them,
+* no battery read for 15 min restarts the PC's Bluetooth adapter (bluetooth/recovery.py).
 """
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import threading
 import time
@@ -18,6 +20,7 @@ from .bluetooth.balancers import DalyBalancerService
 from .bluetooth.bms import DalyBmsService
 from .bluetooth.coordinator import bluetooth_coordinator
 from .bluetooth.events import ble_log
+from .bluetooth.recovery import BluetoothRecovery
 from .config import PATHS, Paths
 from .history.recorder import HistoryRecorder
 from .history.service import HistoryService
@@ -47,6 +50,8 @@ class Services:
                                  shared=paths.runtime.parent / "pushover.json" if paths.runtime else None)
         # shore power on: the chosen mode (off by default), through the same verified path as the Control page's buttons
         self.shore_auto = ShoreAuto(paths.data, lambda mode: self.masterbus.controls.set_operating_mode(mode), self.notifier.shore_auto_result)
+        # no battery read for 15 min: the PC's Bluetooth adapter restarted by itself (what fixed the outage of 2026-12-06)
+        self.bt_recovery = BluetoothRecovery(lambda: self.bms.last_read_ok, notify=self.notifier.bluetooth_problem, busy=self.bms.control_busy)
         self._stop = threading.Event()
         self._recorder_thread: threading.Thread | None = None
         float_protection = self.masterbus.float_protection
@@ -113,6 +118,8 @@ class Services:
         self._recorder_thread = threading.Thread(target=recorder.run, daemon=True, name="measurement-history")
         self._recorder_thread.start()
         threading.Thread(target=self.history.refresh_chart_cache, daemon=True, name="history-chart-cache").start()
+        if self.paths.runtime and importlib.util.find_spec("bleak") is not None:   # live only: never restarts a test PC's radio
+            threading.Thread(target=self.bt_recovery.run, args=(self._stop,), daemon=True, name="bluetooth-recovery").start()
 
     def stop(self) -> None:
         self._stop.set()

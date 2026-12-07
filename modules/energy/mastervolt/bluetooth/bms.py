@@ -287,6 +287,7 @@ class BatteryWorker:
                     return False
                 self.incomplete_streak = 0
             service.set_snapshot(self.name, snapshot_from_frames(self.name, self.device_name, list(self.frames)))
+            service.last_read_ok = time.monotonic()   # for bluetooth/recovery.py: any battery read keeps the radio "working"
             coordinator.mark_bms_refreshed(self.name)
             ble_log.log(self.name, "read_ok", success=True, quiet=True)
             if not radio_owned:
@@ -480,7 +481,8 @@ class DalyBmsService:
         self._connection_timing_lock = threading.Lock()
         self._last_connection_attempt = 0.0
         self.refresh_generation = 0
-        self.control_status = {"busy": False, "phase": "idle", "message": "", "current": 0, "total": 0}
+        self.last_read_ok: float | None = None   # time.monotonic() of the last complete status of any battery
+        self.control_status ={"busy": False, "phase": "idle", "message": "", "current": 0, "total": 0}
         self.backup_dir = paths.backups
         self._mos_encoding_path = Path(paths.mos_encoding_file)
         try:
