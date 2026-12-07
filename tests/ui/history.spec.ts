@@ -1,5 +1,7 @@
 // History charts: tapping a legend item shows only that series in that chart; tapping it again shows them all.
 import { test, expect, setUp, open } from "./support";
+import fs from "fs";
+import path from "path";
 
 test("History: a legend tap shows one series on its own, a second tap all of them", async ({ page }) => {
   const errors = await setUp(page, { theme: "dark" });
@@ -116,6 +118,26 @@ test("Energy settings: Save sends every setting (also the hidden BMS pop-up); ea
   await page.locator("#enp-pri-float").selectOption("-1");
   await page.locator("#eSet [data-ntest=float]").click();                         // a test with what the row shows
   await expect.poll(() => posts.find(p => p.url.endsWith("/api/notifications/test"))?.body).toEqual({ event: "float", sound: "", priority: -1 });
+  expect(errors).toEqual([]);
+});
+
+test("History: hours without battery data are bridged (the charts run on), dimmed and marked 'no data'", async ({ page }) => {
+  const errors = await setUp(page, { theme: "dark" });
+  const fx = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "power_api_history_chart-data__hours=24.json"), "utf8"));
+  const body = JSON.parse(fx.body), t0 = Date.parse(body.cutoff), t1 = Date.parse(body.latest);
+  const a = t0 + (t1 - t0) * .3, b = t0 + (t1 - t0) * .6;     // no BMS readings for 7 hours, as when Bluetooth got stuck (2026-12-06)
+  body.bms = body.bms.filter((r: any) => { const t = Date.parse(r.captured_at); return t < a || t > b; });
+  await page.route(/\/api\/history\/chart-data/, route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }));
+  await open(page, "#power", "#eViews [data-view=history]");
+  await expect(page.locator("#eChSoc")).toBeVisible();
+  const got = await page.evaluate(() => ["eChSoc", "eChCur", "eChSpread"].map(id => { const o = (document.getElementById(id) as any)._map.opt;
+    const bins = o.bins ? o.series.map((s: any) => s.pts.slice(1, -1).every((p: any) => p.v != null)) : [];
+    return { gaps: o.gaps.map((g: number[]) => g.map(t => Math.round(t / 60e3))), bins }; }));
+  for (const [i, g] of got.entries()) {
+    expect(g.gaps.length).toBe(1);                                                        // one bridged stretch, about the hours removed
+    expect(Math.abs(g.gaps[0][0] - a / 60e3)).toBeLessThan(40); expect(Math.abs(g.gaps[0][1] - b / 60e3)).toBeLessThan(40);
+    if (i < 2) expect(g.bins.every(Boolean)).toBe(true);                                 // no empty bin left between the ends
+  }
   expect(errors).toEqual([]);
 });
 

@@ -187,6 +187,17 @@ def test():
     finally: lg.removeHandler(cap)
     print("boatguard self-test OK")
 
+def test_state_file_zeros():
+    """A state file of zero bytes (power loss, 2026-12-07) no longer stops the guard: it is kept aside and the defaults used."""
+    with tempfile.TemporaryDirectory() as tmp:
+        sp = Path(tmp) / "s.json"; sp.write_bytes(b"\0" * 130)
+        g = Guard(CFG, Cam(), stations=lambda c: {PHONE}, clock=lambda: 1000.0, state_path=sp)
+        assert not sp.exists() or sp.read_bytes() != b"\0" * 130
+        assert [f.name for f in Path(tmp).glob("s.json.corrupt-*")], "the unreadable file is kept for a look"
+        g.tick()                                                  # runs as usual, and writes a good state file again
+        from guard.camera import load_json, save_json
+        save_json(sp, {"a": 1}); assert load_json(sp, {}) == {"a": 1} and not sp.with_suffix(".tmp").exists()
+
 
 if __name__ == "__main__":
-    test()
+    test(); test_state_file_zeros()

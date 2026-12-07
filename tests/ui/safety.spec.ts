@@ -208,10 +208,21 @@ test("Overview: Drop anchor & start watch asks the distance ahead (30 m) and the
   await drop.click();
   // the new pop-up, not the one still closing (on a slow runner the fill could land in the old one: CI 2026-11-19, -12-01)
   await expect(page.locator("#dialog")).toHaveClass(/open/); await expect(page.locator("#qdAhead")).toHaveValue("30");
+  await expect(page.locator("#qdAhead")).toBeFocused();                 // the sheet's own focus has landed (one frame after opening)
   await page.locator("#qdAhead").fill("35"); await page.locator("#qdRad").fill("60");
   await expect(page.locator("#qdAhead")).toHaveValue("35"); await expect(page.locator("#qdRad")).toHaveValue("60");
   await page.locator("#dlgSheet button:not([data-default])").filter({ hasText: "Drop anchor" }).click();
   await expect.poll(() => posts.map(p => [p.url, p.body])).toEqual([["/api/anchor/api/command", { action: "drop", mode: "ahead", distance: 35, radius: 60 }]]);
+});
+
+test("A pop-up's own focus never takes a field tapped in its first frame away (typing stays in that field)", async ({ page }) => {
+  await setUp(page, { posts: [] });
+  await open(page, "#overview", null);
+  // the click opens the sheet synchronously; the radius field gets the focus before the sheet's next-frame focus runs
+  await page.evaluate(() => { (document.getElementById("ovDrop") as HTMLButtonElement).click(); (document.getElementById("qdRad") as HTMLInputElement).focus(); });
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await expect(page.locator("#qdRad")).toBeFocused();
+  await page.keyboard.press("Escape");
 });
 
 test("Energy settings: a mode at shore power is off by default; switching it on asks first (Cancel the default) and lists what the mode does", async ({ page }) => {

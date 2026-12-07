@@ -8,7 +8,12 @@ export function sheet(html, focusSel) {
     if (dlgResolve) dlgResolve(null);
     dlgResolve = res; lastFocus = document.activeElement;
     delete $("dlgSheet").dataset.lock; $("dlgSheet").innerHTML = html; $("dialog").classList.add("open"); $("dialog").setAttribute("aria-hidden", "false");
-    requestAnimationFrame(() => { const f = $("dlgSheet").querySelector(focusSel || "[data-default]") || $("dlgSheet").querySelector("button"); f && f.focus(); });
+    // one frame later, and only when nothing in the sheet has the focus yet: a field tapped (or filled) in that frame
+    // keeps it, so its typing never ends up in the first field (CI 2026-12-03: "60" for the radius became distance "3560")
+    requestAnimationFrame(() => {
+      if ($("dlgSheet").contains(document.activeElement)) return;
+      const f = $("dlgSheet").querySelector(focusSel || "[data-default]") || $("dlgSheet").querySelector("button"); f && f.focus();
+    });
   });
 }
 export function closeSheet(v) {

@@ -417,18 +417,24 @@ function drawChart(canvas, opt) {
     const n = Math.max(24, Math.min(120, Math.floor((R - L) / 7))), dt = (opt.t1 - opt.t0) / n;
     const bin = pts => { const sum = new Array(n).fill(0), cnt = new Array(n).fill(0);
       for (const p of pts) { if (p.v == null) continue; const i = Math.floor((p.t - opt.t0) / dt); if (i >= 0 && i < n) { sum[i] += p.v; cnt[i]++; } }
-      const out = sum.map((v, i) => ({t: opt.t0 + (i + .5) * dt, v: cnt[i] ? v / cnt[i] : null}));
-      // zoomed in, a bin can be shorter than the spacing of the samples: fill it between its neighbours, but keep real gaps
+      const out = sum.map((v, i) => ({t: opt.t0 + (i + .5) * dt, v: cnt[i] ? v / cnt[i] : null, est: false}));
+      // empty bins between two values are filled in a straight line, so the chart always runs on (the user's choice of
+      // 2026-12-07); a stretch longer than the samples' spacing had no data at all (est: drawn dimmed, "no data" in the tip)
       const ts = pts.filter(p => p.v != null).map(p => p.t), d = []; for (let i = 1; i < ts.length; i += Math.max(1, ts.length >> 8)) d.push(ts[i] - ts[i - 1]);
       d.sort((a, b) => a - b); const maxGap = Math.max(600e3, 3 * (d[d.length >> 1] || 0));
       for (let i = 0, prev = -1; i < n; i++) if (out[i].v != null) {
-        if (prev >= 0 && i - prev > 1 && (i - prev) * dt <= maxGap) for (let j = prev + 1; j < i; j++) out[j].v = out[prev].v + (out[i].v - out[prev].v) * (j - prev) / (i - prev);
+        if (prev >= 0 && i - prev > 1) { const est = (i - prev) * dt > maxGap;
+          for (let j = prev + 1; j < i; j++) { out[j].v = out[prev].v + (out[i].v - out[prev].v) * (j - prev) / (i - prev); if (est) out[j].est = true; } }
         prev = i; }
       return out; };
     const cols = opt.series.filter(s => !s.line).map(s => ({...s, pts: bin(s.pts)}));
     const lines = opt.series.filter(s => s.line).map(s => { const own = bin(s.pts);
-      return {...s, pts: own.map((p, i) => cols.length && cols.every(c => c.pts[i].v != null) ? {t: p.t, v: cols.reduce((a, c) => a + c.pts[i].v * (c.part ?? 1), 0)} : p)}; });
+      return {...s, pts: own.map((p, i) => cols.length && cols.every(c => c.pts[i].v != null)
+        ? {t: p.t, v: cols.reduce((a, c) => a + c.pts[i].v * (c.part ?? 1), 0), est: p.est || cols.some(c => c.pts[i].est)} : p)}; });
     opt = {...opt, series: opt.series.map(s => (s.line ? lines : cols).find(x => x.label === s.label)), bins: {n, dt}};
+    const est = i => opt.series.some(s => s.pts[i].est), gaps = [];     // the bridged stretches, as times
+    for (let i = 0, a = -1; i <= n; i++) { if (i < n && est(i)) { if (a < 0) a = i; } else if (a >= 0) { gaps.push([opt.t0 + a * dt, opt.t0 + i * dt]); a = -1; } }
+    opt.gaps = gaps;
   }
   if (opt.fixed) [lo, hi] = opt.fixed;
   else if (opt.columns) { lo = 0; hi = 1;     // the highest stack (or line) in any bin; negative values stack downwards
@@ -503,13 +509,22 @@ function drawChart(canvas, opt) {
       g.closePath(); g.fill();
       base.forEach((p, i) => acc[i] += Math.max(0, (s.pts[i] || {}).v || 0));
     });
-  } else opt.series.forEach((s, k) => {     // smooth lines, broken where data is missing
-    g.strokeStyle = colorOf(s.color, k); g.lineWidth = s.width || 1.6; g.lineJoin = "round"; g.beginPath(); let run = [], last = null;
-    const flush = () => { if (run.length > 1) smoothPath(g, run); run = []; };
-    for (const p of s.pts) { if (p.v == null || (last && p.t - last > Math.max(600e3, span / 150))) flush(); if (p.v == null) { last = null; continue; }
-      run.push([X(p.t), Y(p.v)]); last = p.t; }
-    flush(); g.stroke();
-  });
+  } else { const gaps = [];
+    opt.series.forEach((s, k) => {     // smooth lines that run on where data is missing (that stretch is dimmed below)
+      g.strokeStyle = colorOf(s.color, k); g.lineWidth = s.width || 1.6; g.lineJoin = "round"; g.beginPath(); let run = [], last = null;
+      for (const p of s.pts) { if (p.v == null) continue;
+        if (last != null && p.t - last > Math.max(600e3, span / 150)) gaps.push([last, p.t]);
+        run.push([X(p.t), Y(p.v)]); last = p.t; }
+      if (run.length > 1) smoothPath(g, run); g.stroke();
+    });
+    opt = {...opt, gaps: gaps.sort((a, b) => a[0] - b[0]).reduce((out, gp) => { const z = out[out.length - 1];     // merged
+      if (z && gp[0] <= z[1]) z[1] = Math.max(z[1], gp[1]); else out.push([...gp]); return out; }, [])};
+  }
+  // where there was no data at all: the bridge dimmed, and "no data" when there is room
+  g.fillStyle = css("--card") || "#000"; g.globalAlpha = .55;
+  for (const [a, b] of opt.gaps || []) g.fillRect(X(a), T, X(b) - X(a), B - T);
+  g.globalAlpha = 1; g.fillStyle = muted; g.textAlign = "center";
+  for (const [a, b] of opt.gaps || []) if (X(b) - X(a) > 56) g.fillText("no data", (X(a) + X(b)) / 2, T + 14);
   g.restore();
   canvas._map = {X, Y, L, R, T, B, opt};
 }
@@ -520,7 +535,8 @@ function crosshair(canvas, tip, ev) {      // the values at the touched time
   const near = pts => { let lo = 0, hi = pts.length - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (pts[mid].t < t) lo = mid + 1; else hi = mid; } return pts[lo]; };
   const rows = mp.opt.series.map((s, k) => { const p = s.pts.length ? near(s.pts) : null;
     return `<span><i style="background:${colorOf(s.color, k)}"></i>${esc(s.label)} <b>${p && p.v != null ? num(p.v, Math.abs(p.v) < 20 ? 1 : 0) : "–"}</b></span>`; }).join("");
-  tip.innerHTML = `<b>${D.dayTime(t)}</b> ${mp.opt.tip || mp.opt.unit ? `<small>${esc(mp.opt.tip || mp.opt.unit)}</small>` : ""}<div class="tiprows">${rows}</div>`;
+  const none = (mp.opt.gaps || []).some(([a, b]) => t >= a && t <= b);     // a bridged stretch: its values are not measured
+  tip.innerHTML = `<b>${D.dayTime(t)}</b> ${mp.opt.tip || mp.opt.unit ? `<small>${esc(mp.opt.tip || mp.opt.unit)}</small>` : ""}${none ? ` <small>· no data, line drawn through</small>` : ""}<div class="tiprows">${rows}</div>`;
   tip.hidden = false; tip.style.left = Math.min(r.width - tip.offsetWidth - 4, Math.max(4, x - tip.offsetWidth / 2)) + "px";
   const cur = canvas.parentElement.querySelector(".cross"); cur.style.left = x + "px"; cur.hidden = false;
 }

@@ -1,17 +1,32 @@
 """Arming through the EZVIZ cloud (pyezviz), with the session saved in ezviz_token.json: the password is never stored."""
 from __future__ import annotations
 
-import json, threading
+import json, logging, os, threading, time
 from pathlib import Path
+
+log = logging.getLogger("guard")
 
 
 def load_json(p: Path, default):
-    try: return json.loads(Path(p).read_text(encoding="utf-8"))
+    """The file's JSON, or `default` when it is missing or unreadable. An unreadable file (e.g. all zero bytes after the
+    power loss of 2026-12-07, which kept the guard from starting) is kept aside as <name>.corrupt-<time> and logged."""
+    p = Path(p)
+    try: return json.loads(p.read_text(encoding="utf-8"))
     except FileNotFoundError: return default
+    except (ValueError, UnicodeDecodeError) as exc:
+        keep = p.with_name(f"{p.name}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}")
+        try: p.replace(keep)
+        except OSError: keep = p
+        log.error("%s was unreadable (%s); kept as %s, starting from the defaults", p.name, exc, keep.name)
+        return default
 
 
 def save_json(p: Path, data) -> None:
-    tmp = Path(p).with_suffix(".tmp"); tmp.write_text(json.dumps(data, indent=2), encoding="utf-8"); tmp.replace(p)
+    """Written to a .tmp file, flushed to disk, then put in place: a power loss leaves the old file or the new one."""
+    tmp = Path(p).with_suffix(".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(json.dumps(data, indent=2)); f.flush(); os.fsync(f.fileno())
+    tmp.replace(p)
 
 
 class Camera:
