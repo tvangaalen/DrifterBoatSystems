@@ -49,6 +49,8 @@
 - Energy history: a series without values (e.g. Alternator and Other DC while the Alpha Pro is silent) no longer hides
   the whole Sources or DC consumers chart; the history status no longer fails when SQLite removes its -wal file between
   looking and measuring
+- Energy: a MasterBus device that gives no answer for 5 min (Solar 14 h) is pushed once, and its return (new
+  notification 'MasterBus device silent / back', on by default); the Energy page shows a warning while it lasts
 
 ## 1.4
 
