@@ -53,6 +53,8 @@
   notification 'MasterBus device silent / back', on by default); the Energy page shows a warning while it lasts
 - Energy: a push when a house battery's BMS warns of a low cell (each level once) or switches the battery off itself
   (new notification 'House battery low / switched off', on, priority High by default)
+- Tests: browser tests wait up to 15 s for the page and CI retries a failing one once (reported as flaky), after two CI
+  runs failed on a page that showed late on the loaded runner
 
 ## 1.4
 
