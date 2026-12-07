@@ -46,6 +46,9 @@
   tapped in its first frame (the flaky Drop anchor test)
 - Energy: Bluetooth recovers by itself - no battery read for 15 min restarts the PC's Bluetooth adapter (what ended the
   BMS outage of 6 December), again after 15 min with a push, then at most hourly
+- Energy history: a series without values (e.g. Alternator and Other DC while the Alpha Pro is silent) no longer hides
+  the whole Sources or DC consumers chart; the history status no longer fails when SQLite removes its -wal file between
+  looking and measuring
 
 ## 1.4
 
