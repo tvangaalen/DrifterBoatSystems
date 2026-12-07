@@ -51,6 +51,8 @@
   looking and measuring
 - Energy: a MasterBus device that gives no answer for 5 min (Solar 14 h) is pushed once, and its return (new
   notification 'MasterBus device silent / back', on by default); the Energy page shows a warning while it lasts
+- Energy: a push when a house battery's BMS warns of a low cell (each level once) or switches the battery off itself
+  (new notification 'House battery low / switched off', on, priority High by default)
 
 ## 1.4
 
