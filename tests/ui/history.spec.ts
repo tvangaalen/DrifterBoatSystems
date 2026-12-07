@@ -157,6 +157,23 @@ test("History: a series without values (the Alpha Pro silent) leaves the others 
   expect(errors).toEqual([]);
 });
 
+test("History: a series silent for hours in the middle (the Alpha Pro off) is not made up while the others were measured", async ({ page }) => {
+  const errors = await setUp(page, { theme: "dark" });
+  const fx = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "power_api_history_chart-data__hours=24.json"), "utf8"));
+  const body = JSON.parse(fx.body), t0 = Date.parse(body.cutoff), t1 = Date.parse(body.latest);
+  const a = t0 + (t1 - t0) * .3, b = t0 + (t1 - t0) * .6;     // as on 2026-12-07 09:31-14:37
+  for (const r of body.dashboard) { const t = Date.parse(r.captured_at); if (t > a && t < b) { r.source_power[1] = null; r.load_power[4] = null; r.load_power[5] = null; } }
+  await page.route(/\/api\/history\/chart-data/, route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }));
+  await open(page, "#power", "#eViews [data-view=history]");
+  await expect(page.locator("#eChSrc")).toBeVisible();
+  const got = await page.evaluate(() => ["eChSrc", "eChLoad"].map(id => { const o = (document.getElementById(id) as any)._map.opt, mid = o.bins.n >> 1;
+    return { gaps: o.gaps.length, mid: o.series.map((s: any) => s.pts[mid].v != null) }; }));
+  expect(got[0]).toEqual({ gaps: 0, mid: [true, false, true] });     // no "no data"; Alternator empty in the middle, not a slope
+  expect(got[1].gaps).toBe(0);
+  expect(got[1].mid.filter(Boolean).length).toBe(4);                 // Alt. field and Other DC empty there
+  expect(errors).toEqual([]);
+});
+
 test("Energy: a silent MasterBus device is shown above every view and marks the tile; Settings has its notification", async ({ page }) => {
   const errors = await setUp(page, { theme: "dark" });
   await page.route(/\/api\/power\/api\/masterbus-devices/, route => route.fulfill({ status: 200, contentType: "application/json",

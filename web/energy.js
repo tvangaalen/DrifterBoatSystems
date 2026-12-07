@@ -427,22 +427,28 @@ function drawChart(canvas, opt) {
   let lo = Infinity, hi = -Infinity;
   if (opt.columns) {     // average every series per time bin (about every 7 px); the line is the bands' total
     const n = Math.max(24, Math.min(120, Math.floor((R - L) / 7))), dt = (opt.t1 - opt.t0) / n;
-    const bin = pts => { const sum = new Array(n).fill(0), cnt = new Array(n).fill(0);
+    const raw = pts => { const sum = new Array(n).fill(0), cnt = new Array(n).fill(0);
       for (const p of pts) { if (p.v == null) continue; const i = Math.floor((p.t - opt.t0) / dt); if (i >= 0 && i < n) { sum[i] += p.v; cnt[i]++; } }
-      const out = sum.map((v, i) => ({t: opt.t0 + (i + .5) * dt, v: cnt[i] ? v / cnt[i] : null, est: false}));
-      // empty bins between two values are filled in a straight line, so the chart always runs on (the user's choice of
-      // 2026-12-07); a stretch longer than the samples' spacing had no data at all (est: drawn dimmed, "no data" in the tip)
+      return sum.map((v, i) => ({t: opt.t0 + (i + .5) * dt, v: cnt[i] ? v / cnt[i] : null, est: false})); };
+    const binned = new Map(opt.series.map(s => [s, raw(s.pts)]));
+    const measured = Array.from({length: n}, (_, i) => opt.series.some(s => binned.get(s)[i].v != null));
+    // empty bins between two values are filled in a straight line, so the chart always runs on (the user's choice of
+    // 2026-12-07). A stretch longer than the samples' spacing is only filled where no series was measured at all (est:
+    // dimmed, "no data" in the tip); where the others were measured, a series that was silent (the Alpha Pro off for
+    // hours) stays empty, counted as nothing, not a made-up slope.
+    const bin = s => { const pts = s.pts, out = binned.get(s);
       const ts = pts.filter(p => p.v != null).map(p => p.t), d = []; for (let i = 1; i < ts.length; i += Math.max(1, ts.length >> 8)) d.push(ts[i] - ts[i - 1]);
       d.sort((a, b) => a - b); const maxGap = Math.max(600e3, 3 * (d[d.length >> 1] || 0));
       for (let i = 0, prev = -1; i < n; i++) if (out[i].v != null) {
         if (prev >= 0 && i - prev > 1) { const est = (i - prev) * dt > maxGap;
-          for (let j = prev + 1; j < i; j++) { out[j].v = out[prev].v + (out[i].v - out[prev].v) * (j - prev) / (i - prev); if (est) out[j].est = true; } }
+          for (let j = prev + 1; j < i; j++) { if (est && measured[j]) continue;
+            out[j].v = out[prev].v + (out[i].v - out[prev].v) * (j - prev) / (i - prev); if (est) out[j].est = true; } }
         prev = i; }
       return out; };
-    const cols = opt.series.filter(s => !s.line).map(s => ({...s, pts: bin(s.pts)}));
-    const lines = opt.series.filter(s => s.line).map(s => { const own = bin(s.pts);
-      return {...s, pts: own.map((p, i) => cols.length && cols.every(c => c.pts[i].v != null)
-        ? {t: p.t, v: cols.reduce((a, c) => a + c.pts[i].v * (c.part ?? 1), 0), est: p.est || cols.some(c => c.pts[i].est)} : p)}; });
+    const cols = opt.series.filter(s => !s.line).map(s => ({...s, pts: bin(s)}));
+    const lines = opt.series.filter(s => s.line).map(s => { const own = bin(s);
+      return {...s, pts: own.map((p, i) => cols.length && cols.some(c => c.pts[i].v != null)
+        ? {t: p.t, v: cols.reduce((a, c) => a + (c.pts[i].v ?? 0) * (c.part ?? 1), 0), est: p.est || cols.some(c => c.pts[i].est)} : p)}; });
     opt = {...opt, series: opt.series.map(s => (s.line ? lines : cols).find(x => x.label === s.label)), bins: {n, dt}};
     const est = i => opt.series.some(s => s.pts[i].est), gaps = [];     // the bridged stretches, as times
     for (let i = 0, a = -1; i <= n; i++) { if (i < n && est(i)) { if (a < 0) a = i; } else if (a >= 0) { gaps.push([opt.t0 + a * dt, opt.t0 + i * dt]); a = -1; } }

@@ -196,6 +196,10 @@ class EnergyModel:
         alt_state = alternator_charge_state_label(alt_state_raw)
         state = state_number(alt_state_raw)
         charging, stopped = state in (1, 2, 3), state in (0, 5)
+        # An Alpha Pro that gives no answer at all (no state and no voltage: switched off, as on 2026-12-07 09:31-14:37)
+        # feeds nothing: the balance counts it as stopped, so Other DC is still worked out (the user's choice of 2026-12-07).
+        if alt_state_raw is None and alt_voltage is None:
+            stopped = True
         shaft_running = bool((alt_shaft is not None and alt_shaft > 0.5) or (engine_shaft is not None and engine_shaft > 0.5))
 
         def amps(load):
