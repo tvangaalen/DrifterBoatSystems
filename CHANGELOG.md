@@ -44,6 +44,8 @@
   were out of reach; BoatGuard starts again after a power loss left its state file unreadable (kept aside, defaults
   used; files now flushed to disk before they replace the old one); a pop-up no longer takes the focus from a field
   tapped in its first frame (the flaky Drop anchor test)
+- Energy: Bluetooth recovers by itself - no battery read for 15 min restarts the PC's Bluetooth adapter (what ended the
+  BMS outage of 6 December), again after 15 min with a push, then at most hourly
 
 ## 1.4
 
