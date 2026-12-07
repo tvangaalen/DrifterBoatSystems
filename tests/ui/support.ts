@@ -84,7 +84,8 @@ export async function open(page: Page, hash: string, view: string | null) {
 
 // Waits until the page has loaded its data and stopped changing.
 export async function settled(page: Page) {
-  await expect(page.locator("#pages section:not([hidden])")).toBeVisible();
+  // 15 s, not the default 5: on the 2-core CI runner the page now and then showed after more than 5 s (2026-12-07)
+  await expect(page.locator("#pages section:not([hidden])")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("#pages section:not([hidden])")).not.toContainText("Loading…", { timeout: 15_000 });
   let last = "";
   await expect.poll(async () => { const now = await snapshot(page); const same = now === last; last = now; return same; },

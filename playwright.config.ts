@@ -9,6 +9,9 @@ export default defineConfig({
   timeout: 60_000,
   fullyParallel: true,
   workers: process.env.CI ? 2 : 4,
+  // CI only: a test that fails once is run again and reported as "flaky" (still listed, so a real flake stays visible);
+  // the page now and then did not show within the wait on the loaded 2-core runner (2026-12-07), never locally.
+  retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"]] : [["list"]],
   // DOM snapshots are text and the same on every platform; screenshots (SCREENS=1, local only) depend on fonts.
   snapshotPathTemplate: "{testDir}/__snapshots__/{arg}{ext}",
