@@ -55,6 +55,9 @@
   (new notification 'House battery low / switched off', on, priority High by default)
 - Tests: browser tests wait up to 15 s for the page and CI retries a failing one once (reported as flaky), after two CI
   runs failed on a page that showed late on the loaded runner
+- Energy: a silent Alpha Pro counts as stopped in the house-bus balance, so Other DC is still worked out; History charts
+  no longer draw a made-up slope through a series that was silent for hours (only stretches where nothing was measured
+  are bridged and dimmed)
 
 ## 1.4
 
