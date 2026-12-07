@@ -30,10 +30,10 @@ API = "https://api.pushover.net/1/messages.json"
 KEY_RE = re.compile(r"^[A-Za-z0-9]{30}$")
 FLOAT_MESSAGE = "Chargers switched to float"
 SHORE_STABLE_SECONDS = 30
-SWITCHES = ("float_notification", "shore_notification", "devices_notification")
-SWITCH_EVENT = {"float_notification": "float", "shore_notification": "shore", "devices_notification": "devices"}
-EVENTS = {"float": "Chargers switched to float", "shore": "Shore power ON / OFF", "devices": "MasterBus device silent / back"}
-PREF_DEFAULTS = {"float": {"priority": 0, "sound": ""}, "shore": {"priority": 0, "sound": ""}, "devices": {"priority": 0, "sound": ""}}
+SWITCHES = ("float_notification", "shore_notification", "devices_notification", "battery_notification")
+SWITCH_EVENT = {"float_notification": "float", "shore_notification": "shore", "devices_notification": "devices", "battery_notification": "battery"}
+EVENTS = {"float": "Chargers switched to float", "shore": "Shore power ON / OFF", "devices": "MasterBus device silent / back", "battery": "House battery low / switched off"}
+PREF_DEFAULTS = {"float": {"priority": 0, "sound": ""}, "shore": {"priority": 0, "sound": ""}, "devices": {"priority": 0, "sound": ""}, "battery": {"priority": 1, "sound": ""}}
 PRIORITIES = (-2, -1, 0, 1, 2)   # Lowest, Quiet, Normal, High, Emergency (the user's choice of 2026-12-01)
 EMERGENCY_RETRY_S, EMERGENCY_EXPIRE_S, TEST_EXPIRE_S = 60, 3600, 120   # emergency: repeats every 60 s until acknowledged, at most 1 h (a test 2 min)
 SOUNDS = ["", "pushover", "bike", "bugle", "cashregister", "classical", "cosmic", "falling", "gamelan", "incoming",
@@ -211,6 +211,10 @@ class Notifier:
         t.start()
         if wait:
             t.join()
+
+    def battery_low(self, message: str, wait: bool = False) -> None:
+        """A house battery is nearly empty or switched itself off (bluetooth/battery_alerts.py): its own switch, priority (High by default) and sound."""
+        self._notify("battery_notification", message, wait)
 
     def device_silent(self, message: str, wait: bool = False) -> None:
         """A MasterBus device stopped answering, or answers again (masterbus/watch.py): its own switch, priority and sound."""

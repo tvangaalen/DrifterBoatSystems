@@ -16,6 +16,7 @@ class NotificationsReq(BaseModel):
     float_notification: bool | None = None
     shore_notification: bool | None = None
     devices_notification: bool | None = None
+    battery_notification: bool | None = None
     prefs: dict | None = None        # {"float"|"shore"|"devices": {"priority": -2..2, "sound": a Pushover sound}}
 
 

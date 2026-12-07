@@ -26,7 +26,8 @@ const SETTINGS = [   // [key, label, hint, min, max, step, unit] — the server'
   ["history_retention_days", "Keep history", "Lowering this deletes older history", 1, 365, 1, "days"],
 ];
 const NOTIF_EV = {float: ["Chargers switched to float", "When Float protection starts"], shore: ["Shore power ON / OFF", "When shore power has been connected or disconnected for 30 s"],
-  devices: ["MasterBus device silent / back", "When a MasterBus device (e.g. the Alpha Pro) gives no answer for 5 min, and when it answers again"]};
+  devices: ["MasterBus device silent / back", "When a MasterBus device (e.g. the Alpha Pro) gives no answer for 5 min, and when it answers again"],
+  battery: ["House battery low / switched off", "When a battery's BMS warns of a low cell (each level once), and when it switches the battery off itself"]};
 let mbDev = null;     // per MasterBus device whether it answers (/api/masterbus-devices)
 let shoreAuto = null, notif = null, alarmData = null, view = "batt", bms = null, bal = null, settings = null, setDirty = false, notifDirty = false, limitDraft = null, coord = null, bleEv = null, hstat = null, report = null, reportT = null, hours = 24, chart = null, contrib = null, chartT = 0, chartFor = null;
 const busy = new Set();

@@ -36,8 +36,8 @@ class Power:
                          "balancer_connection_retry_seconds": 30, "history_retention_days": 31}   # the v2 settings table
         self.shore_auto = {"on": False, "mode": "generator", "modes": {"generator": "Generator", "marina": "Marina"}, "last": None}
         self.mb_devices = {"devices": [{"address": "1B7CE1", "name": "CMR Charge house", "silent": False, "silent_s": None}, {"address": "329B8C", "name": "APR Alpha Pro MB", "silent": False, "silent_s": None}]}
-        self.notif = {"float_notification": True, "shore_notification": True, "devices_notification": True, "prefs": {"float": {"on": True, "priority": 0, "sound": ""}, "shore": {"on": True, "priority": 0, "sound": ""}, "devices": {"on": True, "priority": 0, "sound": ""}},
-                      "events": {"float": "Chargers switched to float", "shore": "Shore power ON / OFF", "devices": "MasterBus device silent / back"}, "pushover_configured": True, "shore_connected": False, "last_sent": None, "last_error": None}
+        self.notif = {"float_notification": True, "shore_notification": True, "devices_notification": True, "battery_notification": True, "prefs": {"float": {"on": True, "priority": 0, "sound": ""}, "shore": {"on": True, "priority": 0, "sound": ""}, "devices": {"on": True, "priority": 0, "sound": ""}, "battery": {"on": True, "priority": 1, "sound": ""}},
+                      "events": {"float": "Chargers switched to float", "shore": "Shore power ON / OFF", "devices": "MasterBus device silent / back", "battery": "House battery low / switched off"}, "pushover_configured": True, "shore_connected": False, "last_sent": None, "last_error": None}
         self.active_mode = None; self.report = {"state": "idle", "days": None, "started_at": None, "finished_at": None, "duration_seconds": None, "markdown": None, "error": None}
 
     def energy(self):

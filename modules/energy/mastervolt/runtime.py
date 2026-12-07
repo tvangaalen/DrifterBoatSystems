@@ -17,6 +17,7 @@ import time
 
 from . import logs
 from .bluetooth.balancers import DalyBalancerService
+from .bluetooth.battery_alerts import BatteryAlerts
 from .bluetooth.bms import DalyBmsService
 from .bluetooth.coordinator import bluetooth_coordinator
 from .bluetooth.events import ble_log
@@ -55,6 +56,9 @@ class Services:
         self.bt_recovery = BluetoothRecovery(lambda: self.bms.last_read_ok, notify=self.notifier.bluetooth_problem, busy=self.bms.control_busy)
         # a MasterBus device that stops answering (e.g. the Alpha Pro switched off) is told to the phone
         self.device_watch = DeviceWatch(lambda: self.masterbus.last_answer, POLLED_FIELDS, paths.data, self.notifier.device_silent)
+        # a house battery nearly empty or switched off by its BMS is told to the phone
+        self.battery_alerts = BatteryAlerts(lambda: self.bms.snapshot().get("batteries", {}), paths.data, self.notifier.battery_low,
+                                            last_control=lambda: dict(self.bms.last_control))
         self._stop = threading.Event()
         self._recorder_thread: threading.Thread | None = None
         float_protection = self.masterbus.float_protection
@@ -121,6 +125,7 @@ class Services:
         self._recorder_thread = threading.Thread(target=recorder.run, daemon=True, name="measurement-history")
         self._recorder_thread.start()
         threading.Thread(target=self.history.refresh_chart_cache, daemon=True, name="history-chart-cache").start()
+        threading.Thread(target=self.battery_alerts.run, args=(self._stop,), daemon=True, name="battery-alerts").start()
         threading.Thread(target=self.device_watch.run, args=(self._stop,), daemon=True, name="masterbus-device-watch").start()
         if self.paths.runtime and importlib.util.find_spec("bleak") is not None:   # live only: never restarts a test PC's radio
             threading.Thread(target=self.bt_recovery.run, args=(self._stop,), daemon=True, name="bluetooth-recovery").start()

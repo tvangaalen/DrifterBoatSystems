@@ -482,6 +482,7 @@ class DalyBmsService:
         self._last_connection_attempt = 0.0
         self.refresh_generation = 0
         self.last_read_ok: float | None = None   # time.monotonic() of the last complete status of any battery
+        self.last_control: dict[str, float] = {}   # battery -> time.monotonic() of the last MOS/SOC control from the app
         self.control_status ={"busy": False, "phase": "idle", "message": "", "current": 0, "total": 0}
         self.backup_dir = paths.backups
         self._mos_encoding_path = Path(paths.mos_encoding_file)
@@ -624,6 +625,7 @@ class DalyBmsService:
             return bool(self.control_status.get("busy"))
 
     def _run_control(self, name: str, action: str, enabled=None):
+        self.last_control[name] = time.monotonic()   # battery_alerts.py: a MOS switched from the app is not a cut-off
         worker = self._workers.get(name)
         latest = self.get_battery(name)
         if not worker or not worker.loop or not worker.connected() or latest.get("state") not in {"connected", "reading"}:
