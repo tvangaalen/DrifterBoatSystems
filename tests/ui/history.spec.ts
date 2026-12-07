@@ -113,7 +113,7 @@ test("Energy settings: Save sends every setting (also the hidden BMS pop-up); ea
   await page.locator("#enp-snd-shore").selectOption("tugboat");
   await page.locator("#enpSave").click();
   await expect.poll(() => posts.find(p => p.url.endsWith("/api/notifications"))?.body).toEqual(
-    { prefs: { float: { on: false, priority: 0, sound: "" }, shore: { on: true, priority: 0, sound: "tugboat" } } });
+    { prefs: { float: { on: false, priority: 0, sound: "" }, shore: { on: true, priority: 0, sound: "tugboat" }, devices: { on: true, priority: 0, sound: "" } } });
   await expect(page.locator("#toast")).toContainText("Notifications saved");      // the answer rebuilds the rows: choose after it
   await page.locator("#enp-pri-float").selectOption("-1");
   await page.locator("#eSet [data-ntest=float]").click();                         // a test with what the row shows
@@ -154,6 +154,18 @@ test("History: a series without values (the Alpha Pro silent) leaves the others 
   expect(last[0]).toEqual([true, false, true]);                  // Charger House and Solar to the end, Alternator not
   expect(last[1].filter(Boolean).length).toBe(4);                // four consumers to the end, Alt. field and Other DC not
   expect(await page.evaluate(() => (document.getElementById("eChSrc") as any)._map.opt.gaps.length)).toBe(0);   // not "no data"
+  expect(errors).toEqual([]);
+});
+
+test("Energy: a silent MasterBus device is shown above every view and marks the tile; Settings has its notification", async ({ page }) => {
+  const errors = await setUp(page, { theme: "dark" });
+  await page.route(/\/api\/power\/api\/masterbus-devices/, route => route.fulfill({ status: 200, contentType: "application/json",
+    body: JSON.stringify({ devices: [{ address: "1B7CE1", name: "CMR Charge house", silent: false, silent_s: null }, { address: "329B8C", name: "APR Alpha Pro MB", silent: true, silent_s: 2400 }] }) }));
+  await open(page, "#power", null);
+  await expect(page.locator("#eSilent")).toContainText("MasterBus: APR Alpha Pro MB gives no answer for 40 min");
+  await page.locator("#eViews [data-view=settings]").click();
+  await expect(page.locator("#eSilent")).toBeVisible();
+  await expect(page.locator("#eSet")).toContainText("MasterBus device silent / back");
   expect(errors).toEqual([]);
 });
 

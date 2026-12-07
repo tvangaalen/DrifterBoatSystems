@@ -15,7 +15,8 @@ router = APIRouter(tags=["notifications"])
 class NotificationsReq(BaseModel):
     float_notification: bool | None = None
     shore_notification: bool | None = None
-    prefs: dict | None = None        # {"float"|"shore": {"priority": -2..1, "sound": a Pushover sound}}
+    devices_notification: bool | None = None
+    prefs: dict | None = None        # {"float"|"shore"|"devices": {"priority": -2..2, "sound": a Pushover sound}}
 
 
 class NotificationTestReq(BaseModel):
@@ -50,6 +51,12 @@ def set_shore_auto(req: ShoreAutoReq, svc: Services = Depends(services)):
         return svc.shore_auto.set(req.model_dump(exclude_none=True))
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
+
+
+@router.get("/api/masterbus-devices")
+def get_masterbus_devices(svc: Services = Depends(services)):
+    """Per MasterBus device whether it answers (masterbus/watch.py): {"devices": [{address, name, silent, silent_s}]}."""
+    return {"devices": svc.device_watch.status()}
 
 
 @router.get("/api/notifications")

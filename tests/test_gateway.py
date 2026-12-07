@@ -73,6 +73,7 @@ class GatewayTest(unittest.TestCase):
         self.assertEqual(self.post("/api/power/api/notifications/test", {"event": "float"})[0], 200)
         self.assertEqual(self.post("/api/power/api/shore-auto", {"on": True, "mode": "generator"})[0], 200)   # automatic mode at shore power
         self.assertEqual(self.req("GET", "/api/power/api/shore-auto")[0], 200)
+        self.assertEqual(self.req("GET", "/api/power/api/masterbus-devices")[0], 200)   # which MasterBus device answers
         self.assertEqual(self.post("/api/power/api/shore-auto/x", {})[0], 404)
         for path in ("/api/power/api/notifications", "/api/power/api/history/status", "/api/power/api/version",
                      "/api/power/api/history/alarms?start=2026-10-01T00:00:00Z&end=2026-10-02T00:00:00Z"):

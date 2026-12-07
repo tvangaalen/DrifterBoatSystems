@@ -70,6 +70,7 @@ class MasterBusService:
         self.float_protection = FloatProtection(self.io, self.settings.get, self.stop_event)
         self.settings.subscribe(lambda values: self.float_protection.status.update(enabled=values["float_protection_enabled"]))
         self.discovery_status = "not_started"
+        self.last_answer: dict[int, float] = {}   # device address -> time.monotonic() of its last answer
 
     # ---- lifecycle ------------------------------------------------------------------------------------------
     def open(self) -> None:
@@ -140,6 +141,7 @@ class MasterBusService:
                     break
                 try:
                     self.io.read_field(addr, field, POLL_READ_TIMEOUT)
+                    self.last_answer[addr] = time.monotonic()   # masterbus/watch.py: which device went silent
                     io_errors = 0
                 except TimeoutError:
                     io_errors = 0  # the bus works; this device/field just did not answer

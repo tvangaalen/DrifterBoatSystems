@@ -35,8 +35,9 @@ class Power:
                          "bms_refresh_interval": 30, "bms_popup_seconds": 5, "bms_connection_retry_seconds": 5, "balancer_refresh_interval": 60,
                          "balancer_connection_retry_seconds": 30, "history_retention_days": 31}   # the v2 settings table
         self.shore_auto = {"on": False, "mode": "generator", "modes": {"generator": "Generator", "marina": "Marina"}, "last": None}
-        self.notif = {"float_notification": True, "shore_notification": True, "prefs": {"float": {"on": True, "priority": 0, "sound": ""}, "shore": {"on": True, "priority": 0, "sound": ""}},
-                      "events": {"float": "Chargers switched to float", "shore": "Shore power ON / OFF"}, "pushover_configured": True, "shore_connected": False, "last_sent": None, "last_error": None}
+        self.mb_devices = {"devices": [{"address": "1B7CE1", "name": "CMR Charge house", "silent": False, "silent_s": None}, {"address": "329B8C", "name": "APR Alpha Pro MB", "silent": False, "silent_s": None}]}
+        self.notif = {"float_notification": True, "shore_notification": True, "devices_notification": True, "prefs": {"float": {"on": True, "priority": 0, "sound": ""}, "shore": {"on": True, "priority": 0, "sound": ""}, "devices": {"on": True, "priority": 0, "sound": ""}},
+                      "events": {"float": "Chargers switched to float", "shore": "Shore power ON / OFF", "devices": "MasterBus device silent / back"}, "pushover_configured": True, "shore_connected": False, "last_sent": None, "last_error": None}
         self.active_mode = None; self.report = {"state": "idle", "days": None, "started_at": None, "finished_at": None, "duration_seconds": None, "markdown": None, "error": None}
 
     def energy(self):
@@ -396,7 +397,7 @@ def make(name, obj):
                     return self._j(200, obj.contributions(unquote(qs["start"]).replace("Z", "+00:00"), unquote(qs["end"]).replace("Z", "+00:00")))
                 r = {"/api/energy": obj.energy, "/api/bms": obj.bms, "/api/balancers": obj.balancers, "/api/settings": lambda: obj.settings,
                      "/api/bluetooth-coordinator": obj.coordinator, "/api/bluetooth-events": obj.ble_events, "/api/history/status": obj.history_status,
-                     "/api/reports/battery-health": lambda: obj.report, "/api/notifications": lambda: obj.notif, "/api/shore-auto": lambda: obj.shore_auto, "/api/version": lambda: {"version": "2.1.2 (mock)"}}.get(path)
+                     "/api/reports/battery-health": lambda: obj.report, "/api/notifications": lambda: obj.notif, "/api/shore-auto": lambda: obj.shore_auto, "/api/masterbus-devices": lambda: obj.mb_devices, "/api/version": lambda: {"version": "2.1.2 (mock)"}}.get(path)
                 return self._j(200, r()) if r else self._j(404, {"detail": "not found"})
             if name == "anchor":
                 if path == "/api/state": return self._j(200, obj.state())

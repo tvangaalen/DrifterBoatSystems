@@ -25,7 +25,9 @@ const SETTINGS = [   // [key, label, hint, min, max, step, unit] — the server'
   ["balancer_connection_retry_seconds", "Balancer reconnect after", "", 5, 300, 1, "s"],
   ["history_retention_days", "Keep history", "Lowering this deletes older history", 1, 365, 1, "days"],
 ];
-const NOTIF_EV = {float: ["Chargers switched to float", "When Float protection starts"], shore: ["Shore power ON / OFF", "When shore power has been connected or disconnected for 30 s"]};
+const NOTIF_EV = {float: ["Chargers switched to float", "When Float protection starts"], shore: ["Shore power ON / OFF", "When shore power has been connected or disconnected for 30 s"],
+  devices: ["MasterBus device silent / back", "When a MasterBus device (e.g. the Alpha Pro) gives no answer for 5 min, and when it answers again"]};
+let mbDev = null;     // per MasterBus device whether it answers (/api/masterbus-devices)
 let shoreAuto = null, notif = null, alarmData = null, view = "batt", bms = null, bal = null, settings = null, setDirty = false, notifDirty = false, limitDraft = null, coord = null, bleEv = null, hstat = null, report = null, reportT = null, hours = 24, chart = null, contrib = null, chartT = 0, chartFor = null;
 const busy = new Set();
 const zoom = [0, 1000];     // History: the part of the period shown, in thousandths (two-handled slider; all charts and the totals)
@@ -39,7 +41,7 @@ const outW = v => v == null || !isFinite(+v) ? "–" : Math.round(Math.abs(+v)) 
 const m = {
   id: "power", title: "Energy", short: "Energy", icon: "power", every: 3000, background: 6000,
   async load() {
-    const jobs = [D.api("power", "/api/energy").then(d => m.state.data = d)];
+    const jobs = [D.api("power", "/api/energy").then(d => m.state.data = d), D.api("power", "/api/masterbus-devices").then(d => mbDev = d).catch(() => {})];
     if (D.visibleIs("power") && view === "batt") {
       jobs.push(D.api("power", "/api/bms").then(d => bms = d).catch(() => {}), D.api("power", "/api/balancers").then(d => bal = d).catch(() => {}),
                 D.api("power", "/api/bluetooth-coordinator").then(d => coord = d).catch(() => {}), D.api("power", "/api/bluetooth-events?limit=40").then(d => bleEv = d).catch(() => {}));
@@ -63,6 +65,7 @@ const m = {
     const soc = d.storage && d.storage.house && d.storage.house.soc;
     if (soc != null && soc < 20) return "bad";
     if (on((d.combimaster || {}).alarms)) return "warn";
+    if (silentDevices().length) return "warn";
     if (soc != null && soc < 35) return "warn";
     return null;
   },
@@ -83,7 +86,7 @@ const m = {
     el.addEventListener("submit", e => { if (e.target.id === "eSetForm") { e.preventDefault(); saveSettings(); } });
   },
   render() {
-    $("eDown").innerHTML = m.state.err ? D.downCard(m) + '<div class="u-h-12"></div>' : "";
+    $("eDown").innerHTML = (m.state.err ? D.downCard(m) + '<div class="u-h-12"></div>' : "") + silentCard();
     document.querySelectorAll("#eViews button").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === view));
     $("eNow").hidden = view !== "now"; $("eBatt").hidden = view !== "batt"; $("eHist").hidden = view !== "history"; $("eSet").hidden = view !== "settings";
     if (view === "now") renderNow(); else if (view === "batt") renderBatt(); else if (view === "history") renderHistory(); else renderSettings();
@@ -178,6 +181,14 @@ function floatText(f) {
   if (!f.enabled) return ["", "Float protection off"];
   if (f.active) return ["warn", `Float active${f.trigger ? ` (${f.trigger})` : ""} · Bulk resumes when the highest cell is below ${num(f.cell_resume_mv)} mV`];
   return ["ok", `Bulk allowed · Float when a cell reaches ${num(f.cell_trigger_mv)} mV${f.max_cell_mv != null ? ` (now ${num(f.max_cell_mv)} mV)` : ""}`];
+}
+/** The MasterBus devices that give no answer now. */
+function silentDevices() { return ((mbDev && mbDev.devices) || []).filter(x => x.silent); }
+/** A warning above every Energy view while a MasterBus device is silent (e.g. the Alpha Pro switched off). */
+function silentCard() {
+  const s = silentDevices(); if (!s.length) return "";
+  const ago = x => x.silent_s == null ? "" : x.silent_s >= 3600 ? ` for ${(x.silent_s / 3600).toFixed(1)} h` : ` for ${Math.round(x.silent_s / 60)} min`;
+  return `<div class="down" id="eSilent">${D.icon("alert")}<div><b>MasterBus: ${s.map(x => esc(x.name)).join(", ")} ${s.length > 1 ? "give" : "gives"} no answer${s.length === 1 ? ago(s[0]) : ""}</b><span>Is it switched on and connected? Its values stay empty meanwhile.</span></div></div><div class="u-h-12"></div>`;
 }
 function renderNow() {
   const d = m.state.data, box = $("eNow");

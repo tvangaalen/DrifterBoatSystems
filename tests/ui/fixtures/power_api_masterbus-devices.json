@@ -1,0 +1,1 @@
+{"note": "privacy: ok - made-up data from tools/mock_upstreams.py", "status": 200, "type": "application/json", "body": "{\"devices\": [{\"address\": \"1B7CE1\", \"name\": \"CMR Charge house\", \"silent\": false, \"silent_s\": null}, {\"address\": \"329B8C\", \"name\": \"APR Alpha Pro MB\", \"silent\": false, \"silent_s\": null}]}"}
