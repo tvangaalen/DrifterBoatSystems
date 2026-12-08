@@ -73,6 +73,8 @@
   the target as the long tick and the large number
 - HVAC: setting Shore power only: the heater only runs while the energy module reports shore power, never on the
   inverter (frost guard and mode On included); switching it off asks first
+- verify_live: latched Float is shown as INFO (normal protection, with the resume level and the highest cell), no longer
+  as a failure
 
 ## 1.4
 

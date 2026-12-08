@@ -35,7 +35,7 @@ All times are 24-hour. Paths are the boat PC's.
   ```
 
   It checks per module: `/health` and version, a 403 without the token, the supervisor's and the gateway's view, and the
-  essentials (energy: 3 BMS units, no BMS control busy, Float not latched; anchor: Orca Core, NMEA, Pushover, still-alive,
+  essentials (energy: 3 BMS units, no BMS control busy, latched Float shown as INFO; anchor: Orca Core, NMEA, Pushover, still-alive,
   no alarm; guard: router and camera; washer: status). It waits up to `--wait` seconds (default 240) for what can still
   come right after a restart. Exit code = number of failed checks.
 
