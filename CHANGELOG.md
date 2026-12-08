@@ -67,6 +67,8 @@
   only a charger that stays in Float is a failure
 - HVAC module: Tuya heater switch run by a Tuya temperature sensor, day/night schedule, Off/Auto/On, safety first
   (mockup 4)
+- HVAC: the thermostat as a round dial (Nest-style): ticks from 5 to 30 °C, the range between room and target lit, the
+  target large in the middle; orange while heating, dimmed in Night
 
 ## 1.4
 
