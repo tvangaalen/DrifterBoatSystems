@@ -648,14 +648,22 @@ details.repfold{margin:4px 16px 12px}details.repfold .mdreport{padding:0 0 4px} 
 .fsvg .avg{stroke:var(--muted);stroke-dasharray:4 4}
 .flegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted);margin-top:4px}.flegend i{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .flegend i.fbar{background:var(--warn)}.flegend i.useline{height:3px;background:var(--accent);vertical-align:3px}.flegend i.avg{height:0;border-top:2px dashed var(--muted);vertical-align:3px}
-/* HVAC (web/hvac.js, mockup 4 of 2026-12-08): a thermometer, big Off/Auto/On, the day/night strip, minutes on as columns, safety chips */
-.therm{display:block;flex:none;width:auto}.therm .tube{fill:var(--card2);stroke:var(--line);stroke-width:2}.therm .bulb,.therm .col{fill:var(--off)}
-.therm.idle .bulb,.therm.idle .col{fill:var(--accent)}.therm.heat .bulb,.therm.heat .col{fill:var(--warn)}.therm .tgt{stroke:var(--fg);stroke-width:2.5}
+/* HVAC (web/hvac.js, mockup 4 of 2026-12-08): a round dial (Nest-style, 2026-12-08), big Off/Auto/On, the day/night strip, minutes on as columns, safety chips */
+.dial{display:block;flex:none;color:var(--fg)}.dial .rim{fill:none;stroke:var(--line);stroke-width:3}.dial .face{fill:var(--card2)}
+.dial .k{stroke:currentColor;stroke-width:1.6;opacity:.28;stroke-linecap:round}.dial .k.lit{opacity:1;stroke-width:2}
+.dial .cur{stroke:currentColor;stroke-width:3;stroke-linecap:round;opacity:.75}.dial .tgt{stroke:currentColor;stroke-width:5;stroke-linecap:round}
+.dial text{fill:currentColor;text-anchor:middle;font-variant-numeric:tabular-nums}.dial .big{font-size:58px;font-weight:300;letter-spacing:-.03em}
+.dial .top{font-size:12px;font-weight:700;letter-spacing:.08em;opacity:.85}.dial .sub{font-size:10px;font-weight:700;letter-spacing:.06em;opacity:.75}
+.dial .now{font-size:11px;font-weight:700;dominant-baseline:middle;opacity:.9}
+.dial.heat{color:var(--onaccent)}.dial.heat .face{fill:var(--warn)}.dial.heat .rim{stroke:var(--warn);opacity:.45}
+.dial.stop{color:var(--onaccent)}.dial.stop .face{fill:var(--bad)}.dial.stop .rim{stroke:var(--bad);opacity:.45}
+.dial.off,.dial.none{color:var(--muted)}
+:root[data-theme="night"] .dial.heat,:root[data-theme="night"] .dial.stop{color:var(--warn)}:root[data-theme="night"] .dial.heat .face,:root[data-theme="night"] .dial.stop .face{fill:var(--warnbg)}   /* night: no bright disc */
 .htile{display:flex;gap:14px;align-items:center}.htile .line{margin-top:2px}
 .tile .hmode{margin-top:12px;position:relative;z-index:2}.hmode button{min-height:44px}.hmode.big button{min-height:56px;font-size:17px}
 .hmode button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
 .hsafe{margin-top:8px;display:flex;align-items:center;gap:6px}.hsafe .i{width:16px;height:16px}
-.hmain{display:flex;gap:18px;align-items:center}.hmain .grow{flex:1;min-width:0}.hbig{font-size:34px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.hmain{display:flex;flex-wrap:wrap;justify-content:center;gap:18px;align-items:center}.hmain .grow{flex:1 1 250px;min-width:0}.hbig{font-size:34px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .hstate{margin:4px 0 12px;font-size:14px;font-weight:600}.hmt{margin-top:8px}
 .hhd{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}.hhd b{display:flex;align-items:center;gap:6px}.hhd .i{width:18px;height:18px}
 .hstrip{display:flex;height:30px;border-radius:8px;overflow:hidden;font-size:12px;font-weight:600}

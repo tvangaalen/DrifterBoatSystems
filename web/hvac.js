@@ -14,15 +14,34 @@ const fresh = s => s.sensor && s.sensor.read_at != null && s.now - s.sensor.read
 /** @param {any} s */
 const heating = s => s.switch && s.switch.on === true;
 
-// ---- the thermometer: the column fills from 5 to 30 °C, a mark at the target
-/** @param {any} s @param {number} h */
-function thermo(s, h) {
-  const t = fresh(s) ? s.sensor.temp : null, tg = s.decision ? s.decision.target : null;
-  const y = (/** @type {number} */ c) => 85 - Math.max(0, Math.min(1, (c - 5) / 25)) * 78;
-  const top = t == null ? 85 : y(t), cls = t == null ? "none" : heating(s) ? "heat" : "idle";
-  return `<svg class="therm ${cls}" viewBox="0 0 40 110" style="height:${h}px" aria-hidden="true"><rect class="tube" x="14" y="5" width="12" height="82" rx="6"/>
-    <rect class="col" x="16.5" y="${top.toFixed(1)}" width="7" height="${(88 - top).toFixed(1)}"/><circle class="bulb" cx="20" cy="95" r="11"/>
-    ${tg != null ? `<line class="tgt" x1="27" x2="37" y1="${y(tg).toFixed(1)}" y2="${y(tg).toFixed(1)}"/>` : ""}</svg>`;
+// ---- the dial (the user's choice of 2026-12-08, after a Nest-style round thermostat): a ring of ticks over 270° from
+// 5 to 30 °C, the ticks between the room and the target lit, the target large in the middle, the room at its own tick
+const LO = 5, HI = 30, TICKS = 91;
+/** @param {number} c */
+const ang = c => (135 + Math.max(0, Math.min(1, (c - LO) / (HI - LO))) * 270) * Math.PI / 180;
+/** @param {number} a @param {number} r */
+const pt = (a, r) => `${(100 + r * Math.cos(a)).toFixed(1)},${(100 + r * Math.sin(a)).toFixed(1)}`;
+/** @param {any} s @param {number} px */
+function dial(s, px) {
+  const d = s.decision || {}, t = fresh(s) ? s.sensor.temp : null, tg = s.mode === "off" && !d.frost ? null : d.target ?? null;
+  const stop = ["stale", "max_temp", "max_on"].includes(d.safety);
+  const cls = !s.configured || t == null ? "none" : stop ? "stop" : heating(s) ? "heat" : s.mode === "off" ? "off" : "idle";
+  const lo = t != null && tg != null ? Math.min(t, tg) : null, hi = t != null && tg != null ? Math.max(t, tg) : null;
+  let ticks = "";
+  for (let i = 0; i < TICKS; i++) {
+    const c = LO + (HI - LO) * i / (TICKS - 1), a = ang(c), lit = lo != null && hi != null && c >= lo && c <= hi;
+    ticks += `<line class="${lit ? "k lit" : "k"}" x1="${pt(a, lit ? 74 : 79).split(",")[0]}" y1="${pt(a, lit ? 74 : 79).split(",")[1]}" x2="${pt(a, 90).split(",")[0]}" y2="${pt(a, 90).split(",")[1]}"/>`;
+  }
+  const mark = (/** @type {number} */ c, /** @type {string} */ k, /** @type {number} */ r1) => { const [x1, y1] = pt(ang(c), r1).split(","), [x2, y2] = pt(ang(c), 92).split(",");
+    return `<line class="${k}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`; };
+  const now = t == null ? "" : (() => { const [x, y] = pt(ang(t), 62).split(","); return `<text class="now" x="${x}" y="${y}">${num(t, 1)}</text>`; })();
+  const top = !s.configured ? "NOT SET UP" : t == null ? "NO READING" : stop ? "SAFETY STOP" : d.frost ? "FROST GUARD" : heating(s) ? "HEATING" : s.mode === "off" ? "OFF" : "SET TO";
+  const big = tg == null ? (t == null ? "–" : "Off") : num(tg, 1);
+  return `<svg class="dial ${cls}" viewBox="0 0 200 200" style="width:${px}px;height:${px}px" role="img" aria-label="${esc(`${top.toLowerCase()}${tg != null ? ` ${num(tg, 1)} °C` : ""}${t != null ? `, now ${num(t, 1)} °C` : ""}`)}">
+    <circle class="rim" cx="100" cy="100" r="98"/><circle class="face" cx="100" cy="100" r="94"/>${ticks}
+    ${t != null ? mark(t, "cur", 70) : ""}${tg != null ? mark(tg, "tgt", 66) : ""}${now}
+    <text class="top" x="100" y="70">${top}</text><text class="big" x="100" y="${big.length > 3 ? 122 : 124}">${big}</text>
+    ${s.mode === "on" && s.on_until && px > 120 ? `<text class="sub" x="100" y="148">ON UNTIL ${hm(s.on_until)}</text>` : ""}</svg>`;
 }
 /** @param {any} s */
 const tempText = s => fresh(s) ? `${num(s.sensor.temp, 1)} °C` : "– °C";
@@ -70,7 +89,7 @@ const m = {
   enter() { view = "hvac"; },
   tile() {
     const s = m.state.data; if (!s) return `<div class="line">${esc(m.state.err.message)}</div>`;
-    return `<div class="htile">${thermo(s, 78)}<div><div class="u-fs-22 big">${tempText(s)}</div><div class="line">${esc(sub(s))}</div>
+    return `<div class="htile">${dial(s, 96)}<div><div class="u-fs-22 big">${tempText(s)}</div><div class="line">${esc(sub(s))}</div>
         <div class="line ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch unknown" : heating(s) ? "Heating" : "Heater off"}</div></div></div>
       ${modeButtons(s, "intile")}
       <div class="line hsafe ${safeOk(s) ? "" : "badc"}">${icon("guard")} ${safeOk(s) ? "Safety OK" : esc((chips(s).find(c => c[0] !== "ok") || [, ""])[1])}${s.on_for_s ? ` · on ${dur(s.on_for_s)}` : ""}</div>`;
@@ -102,7 +121,7 @@ const m = {
 function mainView(s) {
   const d = s.decision || {};
   return `<div class="grid g2l"><div class="stack">
-    <div class="card pad"><div class="hmain">${thermo(s, 140)}<div class="grow"><div class="hbig">${tempText(s)}</div>
+    <div class="card pad"><div class="hmain">${dial(s, 210)}<div class="grow"><div class="hbig">${tempText(s)}</div>
       <div class="muted">${esc(sub(s))}</div><div class="hstate ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch state unknown" : heating(s) ? `Heating${s.on_for_s ? ` for ${dur(s.on_for_s)}` : ""}` : "Heater off"}${d.reason ? ` · ${esc(d.reason)}` : ""}</div>
       ${modeButtons(s, "big")}<div class="hint hmt">${s.mode === "on" && s.on_until ? `On until ${hm(s.on_until)}, then back to Auto` : `On lasts ${dur(s.settings.on_hold_s)}, then back to Auto`}</div></div></div></div>
     <div class="card pad"><div class="hhd"><b>Day and night</b><span class="muted">now: ${esc(d.period || "–")}</span></div>${strip(s.settings)}</div>
