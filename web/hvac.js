@@ -34,7 +34,7 @@ function dial(s, px) {
     const c = LO + i * STEP, lit = lo != null && hi != null && c >= lo - 1e-9 && c <= hi + 1e-9;
     ticks += tick(c, lit ? 70 : 76, 88, lit ? "k lit" : "k");
   }
-  const top = !s.configured ? "not set up" : t == null ? "no reading" : stop ? "safety stop" : d.frost ? "frost guard" : heating(s) ? "heating" : s.mode === "off" ? "off" : "set to";
+  const top = !s.configured ? "not set up" : t == null ? "no reading" : stop ? "safety stop" : d.hold === "shore" ? "no shore power" : d.frost ? "frost guard" : heating(s) ? "heating" : s.mode === "off" ? "off" : "set to";
   const big = tg == null ? "–" : Number.isInteger(tg) ? String(tg) : num(tg, 1);
   return `<svg class="dial ${cls}" viewBox="0 0 200 200" style="width:${px}px;height:${px}px" role="img" aria-label="${esc(`${top}${tg != null ? ` ${num(tg, 1)} °C` : ""}${t != null ? `, now ${num(t, 1)} °C` : ""}`)}">
     <circle class="face" cx="100" cy="100" r="96"/><circle class="rim" cx="100" cy="100" r="97"/>${ticks}${tg != null ? tick(tg, 64, 90, "tgt") : ""}
@@ -64,6 +64,7 @@ function chips(s) {
   out.push(s.switch.error ? ["bad", "Switch not answering"] : ["ok", "Switch answers"]);
   out.push(s.rest_until ? ["warn", `Resting until ${hm(s.rest_until)}`] : [d.safety === "max_on" ? "bad" : "ok", `On ${Math.round((s.on_for_s || 0) / 60)} / ${Math.round(st.max_on_s / 60)} min`]);
   out.push([d.safety === "max_temp" ? "bad" : "ok", `Max ${num(st.max_c, 0)} °C`]);
+  if (st.shore_only) out.push(s.shore && s.shore.connected === true ? ["ok", "Shore power"] : ["warn", s.shore && s.shore.connected === false ? "No shore power: held off" : "Shore power unknown: held off"]);
   out.push(st.frost_on ? [d.frost ? "warn" : "ok", `Frost guard ${num(st.frost_c, 0)} °C`] : ["warn", "Frost guard off"]);
   return out;
 }
@@ -181,6 +182,7 @@ function setView(s) {
       ${numRow("min_off_s", "Minimum off time", "Never on again sooner after switching off", "min", st.min_off_s / 60, mn("min_off_s"), 1)}
       ${numRow("on_hold_s", "On lasts", "The On button, then back to Auto", "min", st.on_hold_s / 60, mn("on_hold_s"), 5)}
       <div class="row"><b>Safety</b></div>
+      <div class="row"><div class="k"><b>Shore power only</b><small>The heater only runs while shore power is connected: never on the inverter (also not the frost guard)</small></div>${D.sw("hs_shore_only", st.shore_only, 'aria-label="Shore power only on or off"')}</div>
       ${numRow("stale_s", "Sensor older than", "No fresh reading this long: switch off", "min", st.stale_s / 60, mn("stale_s"), 1)}
       ${numRow("max_on_s", "Maximum on time", "Then a rest", "min", st.max_on_s / 60, mn("max_on_s"), 5)}
       ${numRow("rest_s", "Rest", "Off after the maximum on time", "min", st.rest_s / 60, mn("rest_s"), 1)}
@@ -237,12 +239,15 @@ async function saveSettings() {
   if (!validate()) return;
   const s = m.state.data, v = (/** @type {string} */ k) => /** @type {HTMLInputElement} */ ($("hs_" + k)).value;
   /** @type {Record<string, any>} */
-  const body = {day_from: v("day_from"), night_from: v("night_from"), frost_on: /** @type {HTMLInputElement} */ ($("hs_frost_on")).checked};
+  const body = {day_from: v("day_from"), night_from: v("night_from"), frost_on: /** @type {HTMLInputElement} */ ($("hs_frost_on")).checked,
+    shore_only: /** @type {HTMLInputElement} */ ($("hs_shore_only")).checked};
   for (const k of ["day_c", "night_c", "hysteresis_c", "max_c", "frost_c"]) body[k] = +v(k);
   for (const k of MIN) body[k] = Math.round(+v(k) * 60);
   body.notify = D.readNotify("hn-", EV);
   if (s.settings.frost_on && !body.frost_on && !(await D.confirm({title: "Switch the frost guard off?",
     text: "In Off the heater then stays off however cold it gets.", ok: "Switch off", cancel: "Keep it on", danger: true}))) return;
+  if (s.settings.shore_only && !body.shore_only && !(await D.confirm({title: "Switch Shore power only off?",
+    text: "The heater can then also run on the batteries through the inverter.", ok: "Switch off", cancel: "Keep it on", danger: true}))) return;
   try { await D.run(m, $("hSave"), () => D.api("hvac", "/api/settings", body), "Settings saved"); $("hBody").innerHTML = ""; } catch (e) {}
 }
 /** @param {string} n */

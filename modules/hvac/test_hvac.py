@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from hvac import tuya
 from hvac.api import create_app
 from hvac.controller import SWITCH_SILENT_S, Controller
+from hvac.shore import ShoreError, read as shore_read
 from hvac.store import DEFAULTS, Store, clean_settings
 from hvac.thermostat import decide, schedule
 
@@ -17,9 +18,9 @@ S = dict(DEFAULTS)
 KEY = "Kx9pq2Lm4Rt8vWzQ"
 
 
-def dec(temp=18.0, *, now=10_000.0, minute=12 * 60, mode="auto", on_until=None, read_at=None, is_on=False, on_since=None, off_since=0.0, rest_until=None, s=S):
+def dec(temp=18.0, *, now=10_000.0, minute=12 * 60, mode="auto", on_until=None, read_at=None, is_on=False, on_since=None, off_since=0.0, rest_until=None, s=S, shore=None):
     return decide(s, now=now, minute_of_day=minute, mode=mode, on_until=on_until, temp=temp, read_at=now if read_at is None else read_at,
-                  is_on=is_on, on_since=on_since, off_since=off_since, rest_until=rest_until)
+                  is_on=is_on, on_since=on_since, off_since=off_since, rest_until=rest_until, shore=shore)
 
 
 class ThermostatTest(unittest.TestCase):
@@ -43,6 +44,10 @@ class ThermostatTest(unittest.TestCase):
         d = dec(4.0, mode="off"); self.assertTrue(d.on and d.frost)                        # frost guard, also in Off
         self.assertFalse(dec(4.0, mode="off", s={**S, "frost_on": False}).on)
         self.assertFalse(dec(4.0, mode="off", read_at=0).on)                               # but never on an old reading
+        SO = {**S, "shore_only": True}
+        for sh in (False, None): self.assertEqual((dec(4.0, mode="on", s=SO, shore=sh).on, dec(4.0, s=SO, shore=sh).hold), (False, "shore"))
+        self.assertTrue(dec(15.0, s=SO, shore=True).on); self.assertTrue(dec(15.0, shore=False).on)   # only with the setting on
+        self.assertEqual(dec(30.0, s=SO, shore=False).safety, "max_temp")                 # a real safety stop still comes first
 
     def test_modes(self):
         self.assertFalse(dec(10.0, mode="off").on)
@@ -55,6 +60,8 @@ class ThermostatTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "frost guard"): clean_settings({"frost_c": 10, "night_c": 10}, S)
         with self.assertRaisesRegex(ValueError, "Unknown"): clean_settings({"x": 1}, S)
         self.assertEqual(clean_settings({"day_c": 21}, S)["day_c"], 21.0)
+        self.assertIs(clean_settings({"shore_only": True}, S)["shore_only"], True); self.assertIs(S["shore_only"], False)
+        with self.assertRaisesRegex(ValueError, "Shore power only"): clean_settings({"shore_only": 1}, S)
 
 
 class FakeIO:
@@ -87,7 +94,8 @@ class ControllerTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory(); self.store = Store(self.dir.name)
         for n in ("switch", "sensor"): self.store.set_device(n, {"id": "bf0123456789abcdef", "key": KEY})
         self.t = 1_000_000.0; self.io = FakeIO(); self.push = Pushes()
-        self.c = Controller(self.store, io=self.io, notifier=self.push, clock=lambda: self.t, minute=lambda t: 12 * 60)
+        self.shore = True
+        self.c = Controller(self.store, io=self.io, notifier=self.push, clock=lambda: self.t, minute=lambda t: 12 * 60, shore=lambda: self.shore)
         self.c.set_mode("auto")
 
     def tearDown(self): self.dir.cleanup()
@@ -144,11 +152,33 @@ class ControllerTest(unittest.TestCase):
         self.c.set_mode("off"); self.io.temp = 40; self.tick()
         self.assertTrue(self.io.on); self.assertEqual(self.push.sent[-1][0], "HVAC frost guard on")
 
+    def test_shore_power_only(self):
+        self.store.set_settings({"shore_only": True}); self.shore = False; self.tick()
+        self.assertEqual(self.io.sent, []); self.assertEqual(self.c.decision.hold, "shore"); self.assertEqual(self.push.sent, [])
+        self.assertEqual(self.c.snapshot()["shore"]["connected"], False)
+        self.io.temp = 40; self.c.set_mode("off"); self.tick(); self.assertEqual(self.io.sent, [])        # frost guard too: never on the inverter
+        self.c.set_mode("on"); self.tick(); self.assertEqual(self.io.sent, [])
+        self.shore = None; self.tick(); self.assertEqual(self.io.sent, [])                                 # unknown counts as none
+        def fail(): raise ShoreError("energy module not answering")
+        self.c.shore = fail; self.tick(); self.assertEqual(self.io.sent, []); self.assertIn("not answering", self.c.snapshot()["shore"]["error"])
+        self.c.shore = lambda: True; self.tick(); self.assertEqual(self.io.sent, [True])
+        self.io.on = True; self.c.shore = lambda: False; self.tick(); self.assertEqual(self.io.sent, [True, False])  # unplugged: off at once
+        self.assertTrue(any("Held off" in e[1] for e in self.store.history()["events"]))
+
+    def test_shore_not_asked_while_off(self):
+        asked = []; self.c.shore = lambda: asked.append(1) or False; self.tick()
+        self.assertEqual((asked, self.io.sent), ([], [True]))
+
+
+class ShoreReadTest(unittest.TestCase):
+    def test_unreachable_is_an_error(self):
+        with self.assertRaises(ShoreError): shore_read("http://127.0.0.1:9", token="t", timeout=1)
+
 
 class ApiTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory(); self.store = Store(self.dir.name); self.io = FakeIO()
-        self.ctl = Controller(self.store, io=self.io, notifier=Pushes(), clock=lambda: 1_000_000.0, minute=lambda t: 720)
+        self.ctl = Controller(self.store, io=self.io, notifier=Pushes(), clock=lambda: 1_000_000.0, minute=lambda t: 720, shore=lambda: True)
         self.c = TestClient(create_app(self.ctl, token="t"))
 
     def tearDown(self): self.dir.cleanup()

@@ -12,7 +12,7 @@ import logging, threading, time
 from datetime import datetime
 
 from common import pushover, timefmt
-from hvac import tuya as tuya_io
+from hvac import shore as shore_io, tuya as tuya_io
 from hvac.store import EVENTS, LIMITS, Store
 from hvac.thermostat import decide
 
@@ -61,8 +61,9 @@ class Notifier:
 
 
 class Controller:
-    def __init__(self, store: Store, io=tuya_io, notifier: Notifier | None = None, clock=time.time, minute=local_minute):
-        self.store, self.io, self.notifier, self.clock, self.minute = store, io, notifier, clock, minute
+    def __init__(self, store: Store, io=tuya_io, notifier: Notifier | None = None, clock=time.time, minute=local_minute, shore=shore_io.read):
+        self.store, self.io, self.notifier, self.clock, self.minute, self.shore = store, io, notifier, clock, minute, shore
+        self.shore_state = {"connected": None, "read_at": None, "error": None}
         self.lock = threading.RLock(); self.wake = threading.Event(); self.stop = threading.Event()
         self.sensor = {"temp": None, "humidity": None, "read_at": None, "error": None}
         self.switch = {"on": None, "read_at": None, "error": None, "since_error": None}
@@ -101,13 +102,14 @@ class Controller:
     def tick(self) -> None:
         with self.lock:
             now = self.clock(); s = self.store.settings(); self.last_tick = now
-            self._read_sensor(now); is_on = self._read_switch(now)
+            self._read_sensor(now); is_on = self._read_switch(now); self._read_shore(now, s)
             st = self.store.state()
             if st["mode"] == "on" and st["on_until"] and now >= st["on_until"]:
                 st = self.store.update_state(mode="auto", on_until=None); self._event(now, "On ended: back to Auto")
             if is_on is not None: st = self._follow(now, is_on, st)
             dec = decide(s, now=now, minute_of_day=self.minute(now), mode=st["mode"], on_until=st["on_until"], temp=self.sensor["temp"],
-                         read_at=self.sensor["read_at"], is_on=bool(is_on), on_since=st["on_since"], off_since=st["off_since"], rest_until=st["rest_until"])
+                         read_at=self.sensor["read_at"], is_on=bool(is_on), on_since=st["on_since"], off_since=st["off_since"], rest_until=st["rest_until"],
+                         shore=self.shore_state["connected"])
             if dec.rest: st = self.store.update_state(rest_until=now + s["rest_s"])
             self.decision = dec
             if not self.configured(): return
@@ -125,6 +127,15 @@ class Controller:
             self.store.add_temp(now, self.sensor["temp"], hum)
         except tuya_io.TuyaError as e:
             self.sensor = {**self.sensor, "error": str(e)}
+
+    def _read_shore(self, now: float, s: dict) -> None:
+        """Only while *Shore power only* is on: asked of the energy module each tick (read-only)."""
+        if not s.get("shore_only"): self.shore_state = {"connected": None, "read_at": None, "error": None}; return
+        try:
+            c = self.shore()
+            self.shore_state = {"connected": c, "read_at": now, "error": None if c is not None else "the energy module has no shore power reading"}
+        except shore_io.ShoreError as e:
+            self.shore_state = {"connected": None, "read_at": self.shore_state.get("read_at"), "error": str(e)}
 
     def _read_switch(self, now: float) -> bool | None:
         dev = self.store.device("switch")
@@ -169,6 +180,8 @@ class Controller:
                 self._push("safety", f"Heater held OFF: {dec.reason}" + (f" ({temp:.1f} °C)" if temp is not None and dec.safety != "stale" else ""))
         elif dec.safety is None:
             self.pushed -= {"safety:stale", "safety:max_temp", "safety:max_on"}
+        if dec.hold == "shore" and "shore" not in self.pushed: self.pushed.add("shore"); self._event(now, f"Held off: {dec.reason}")
+        elif dec.hold != "shore" and "shore" in self.pushed: self.pushed.discard("shore"); self._event(now, "Shore power back: no longer held off" if self.store.settings().get("shore_only") else "Shore power only switched off")
         silent = self.switch.get("since_error")
         if silent and now - silent >= SWITCH_SILENT_S:
             if "switch" not in self.pushed:
@@ -195,7 +208,8 @@ class Controller:
             on_for = now - st["on_since"] if st["on_since"] else None
             return {"now": now, "mode": st["mode"], "on_until": st["on_until"], "rest_until": st["rest_until"] if st["rest_until"] and st["rest_until"] > now else None,
                     "sensor": dict(self.sensor), "switch": {k: v for k, v in self.switch.items()}, "on_for_s": on_for, "configured": self.configured(),
-                    "decision": None if d is None else {"on": d.on, "reason": d.reason, "safety": d.safety, "frost": d.frost, "period": d.period, "target": d.target},
+                    "decision": None if d is None else {"on": d.on, "reason": d.reason, "safety": d.safety, "frost": d.frost, "period": d.period, "target": d.target, "hold": d.hold},
+                    "shore": dict(self.shore_state),
                     "settings": s, "limits": {k: [lo, hi] for k, (_n, lo, hi, _w) in LIMITS.items()}, "devices": self.store.devices_masked(), "notify": self.store.notify(), "events": EVENTS,
                     "notifications": bool(self.notifier and self.notifier.configured), "last_tick": self.last_tick,
                     "log": self.store.history()["events"][-60:][::-1]}

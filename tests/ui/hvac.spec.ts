@@ -1,6 +1,8 @@
 // HVAC (mockup 4 of 2026-12-08): the mode buttons send at once, from the tile and the page; the day/night strip, the
 // minutes on per hour (today, yesterday, 7 days) and the safety chips; the settings are saved with one Save, switching
 // the frost guard off asks first (Keep it on the default); a device's local key is typed hidden and never shown.
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect, setUp, open, type Posted } from "./support";
 
 test("HVAC: the tile and the page send the mode; the page shows the thermostat, day and night, minutes on and safety", async ({ page }) => {
@@ -26,7 +28,7 @@ test("HVAC: the tile and the page send the mode; the page shows the thermostat, 
   expect(errors).toEqual([]);
 });
 
-test("HVAC settings: one Save, the frost guard asks first, the local key is typed hidden and sent once", async ({ page }) => {
+test("HVAC settings: one Save, the frost guard asks first, Shore power only is sent, the local key is typed hidden and sent once", async ({ page }) => {
   const posts: Posted[] = [];
   const errors = await setUp(page, { posts });
   await open(page, "#hvac", "#hViews [data-hview=settings]");
@@ -40,11 +42,12 @@ test("HVAC settings: one Save, the frost guard asks first, the local key is type
   await page.locator("#dlgSheet [data-default]").click();
   expect(posts).toEqual([]);
   await page.locator("#hs_frost_on").check({ force: true });
+  await page.locator("#hs_shore_only").check({ force: true });
   await page.locator("#hSave").click();
   await expect.poll(() => posts.length).toBe(1);
   const b = posts[0].body as any;
   expect(posts[0].url).toBe("/api/hvac/api/settings");
-  expect([b.day_c, b.max_on_s, b.frost_on, b.notify.safety.priority]).toEqual([21, 10800, true, 1]);
+  expect([b.day_c, b.max_on_s, b.frost_on, b.shore_only, b.notify.safety.priority]).toEqual([21, 10800, true, true, 1]);
 
   const key = page.locator("#hd_switch_key");
   await expect(key).toHaveAttribute("type", "password");
@@ -54,5 +57,26 @@ test("HVAC settings: one Save, the frost guard asks first, the local key is type
   await page.locator("form[data-dev=switch] button[type=submit]").click();
   await expect.poll(() => posts.at(-1)?.url).toBe("/api/hvac/api/devices/switch");
   expect((posts.at(-1)?.body as any).key).toBe("Kx9pq2Lm4Rt8vWzQ");
+  expect(errors).toEqual([]);
+});
+
+test("HVAC Shore power only: without shore power the heater is held off and shown so; switching it off asks first", async ({ page }) => {
+  const posts: Posted[] = [];
+  const errors = await setUp(page, { posts });
+  const fx = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "hvac_api_status.json"), "utf8"));
+  const st = JSON.parse(fx.body);
+  st.settings.shore_only = true; st.shore = { connected: false, read_at: st.now, error: null };
+  st.switch.on = false; st.on_for_s = null; st.decision = { ...st.decision, on: false, reason: "Shore power only: no shore power", hold: "shore" };
+  await page.route(/\/api\/hvac\/api\/status/, r => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(st) }));
+  await open(page, "#hvac", null);
+  await expect(page.locator(".hchips .chip.warn")).toContainText(["No shore power: held off"]);
+  await expect(page.locator(".hmain .dial .top")).toHaveText("no shore power");
+  await page.locator("#hViews [data-hview=settings]").click();
+  await expect(page.locator("#hs_shore_only")).toBeChecked();
+  await page.locator("#hs_shore_only").uncheck({ force: true });
+  await page.locator("#hSave").click();
+  await expect(page.locator("#dlgSheet [data-default]")).toHaveText("Keep it on"); await expect(page.locator("#dlgSheet [data-default]")).toBeFocused();
+  await page.locator("#dlgSheet [data-default]").click();
+  expect(posts).toEqual([]);
   expect(errors).toEqual([]);
 });

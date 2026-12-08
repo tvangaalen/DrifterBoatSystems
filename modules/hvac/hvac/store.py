@@ -19,7 +19,7 @@ SAMPLE_S = 300
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 DEFAULTS = {
     "day_from": "07:00", "day_c": 20.0, "night_from": "23:00", "night_c": 16.0, "hysteresis_c": 0.5, "min_off_s": 300,
-    "stale_s": 1200, "max_on_s": 10800, "rest_s": 900, "max_c": 24.0, "frost_on": True, "frost_c": 5.0, "on_hold_s": 3600,
+    "stale_s": 1200, "max_on_s": 10800, "rest_s": 900, "max_c": 24.0, "frost_on": True, "shore_only": False, "frost_c": 5.0, "on_hold_s": 3600,
 }
 LIMITS = {  # key: (name, low, high, whole number)
     "day_c": ("Day temperature", 5, 30, False), "night_c": ("Night temperature", 5, 30, False),
@@ -60,8 +60,8 @@ def clean_settings(body, current: dict) -> dict:
         if k in ("day_from", "night_from"):
             if not isinstance(v, str) or not TIME_RE.match(v): raise ValueError("A time must be HH:MM, 24-hour (like 07:00)")
             out[k] = v
-        elif k == "frost_on":
-            if not isinstance(v, bool): raise ValueError("Frost guard on must be true or false")
+        elif k in ("frost_on", "shore_only"):
+            if not isinstance(v, bool): raise ValueError(("Frost guard on" if k == "frost_on" else "Shore power only") + " must be true or false")
             out[k] = v
         else:
             name, lo, hi, whole = LIMITS[k]

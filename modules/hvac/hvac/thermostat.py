@@ -5,6 +5,7 @@ Safety first, in this order (the user's choice of mockup 4, 2026-12-08):
   2. at or above `max_c`                           -> off
   3. resting after the maximum on time             -> off
   4. on for `max_on_s` in one go                   -> off, and a rest of `rest_s` starts (the controller keeps it)
+  4b. *Shore power only* and no shore power (or unknown) -> off, also the frost guard and mode On (never on the inverter)
   5. frost guard: below `frost_c`                  -> on, also in mode Off
   6. mode Off -> off; mode On (until `on_until`)   -> on
   7. Auto: the target of the day/night schedule; on at target - hysteresis, off at target + hysteresis
@@ -38,10 +39,11 @@ class Decision:
     rest: bool = False   # True: start the rest after the maximum on time now
     period: str = ""     # "day" or "night"
     target: float | None = None
+    hold: str | None = None  # "shore": held off by *Shore power only* (not a fault: not pushed)
 
 
 def decide(s: dict, *, now: float, minute_of_day: int, mode: str, on_until: float | None, temp: float | None,
-           read_at: float | None, is_on: bool, on_since: float | None, off_since: float | None, rest_until: float | None) -> Decision:
+           read_at: float | None, is_on: bool, on_since: float | None, off_since: float | None, rest_until: float | None, shore: bool | None = None) -> Decision:
     period, target = schedule(s, minute_of_day)
     d = lambda on, reason, **kw: Decision(on, reason, period=period, target=target, **kw)
     if temp is None or read_at is None or now - read_at > s["stale_s"]:
@@ -52,6 +54,8 @@ def decide(s: dict, *, now: float, minute_of_day: int, mode: str, on_until: floa
         return d(False, "Resting after the maximum on time", safety="rest")
     if is_on and on_since is not None and now - on_since >= s["max_on_s"]:
         return d(False, "Maximum on time reached", safety="max_on", rest=True)
+    if s.get("shore_only") and shore is not True:
+        return d(False, "Shore power only: no shore power" if shore is False else "Shore power only: shore power unknown", hold="shore")
     wait = not is_on and off_since is not None and now - off_since < s["min_off_s"]
     if s["frost_on"] and temp < s["frost_c"]:
         return d(False, "Frost guard: minimum off time", frost=True) if wait else d(True, f"Frost guard: below {s['frost_c']:g} °C", frost=True)
