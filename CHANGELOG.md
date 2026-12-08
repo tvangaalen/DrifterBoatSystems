@@ -60,6 +60,9 @@
   are bridged and dimmed)
 - Energy History: new Cell voltages card, per battery a band from the lowest to the highest cell and the four cells as
   lines; the History database card moved to Energy Settings
+- Energy: Generator mode sets its own AC input limit (8 A by default, Settings); Sources chart renamed DC sources; Cell
+  voltages: tap a battery to show it alone, spread in the tip, the Float limit as a dashed line and the moments it was
+  reached (kept in the history)
 
 ## 1.4
 
