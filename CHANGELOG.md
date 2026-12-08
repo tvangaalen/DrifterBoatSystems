@@ -58,6 +58,8 @@
 - Energy: a silent Alpha Pro counts as stopped in the house-bus balance, so Other DC is still worked out; History charts
   no longer draw a made-up slope through a series that was silent for hours (only stretches where nothing was measured
   are bridged and dimmed)
+- Energy History: new Cell voltages card, per battery a band from the lowest to the highest cell and the four cells as
+  lines; the History database card moved to Energy Settings
 
 ## 1.4
 
