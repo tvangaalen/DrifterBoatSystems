@@ -459,7 +459,11 @@ details.scope{margin-top:10px}details.scope summary{cursor:pointer;color:var(--a
 .legend button{background:none;border:0;color:inherit;font:inherit;padding:0 8px;min-height:40px;border-radius:8px;cursor:pointer}   /* tap: only this one */
 .legend button[aria-pressed="true"]{background:var(--ctl);color:var(--fg)}.legend button.off{opacity:.45}
 .legend i,.charttip i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.chartcard .subhd{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:10px 16px 0;font-size:13px}.chartcard .subhd .muted{font-size:12px}
+.legend .cellkey{display:inline-flex;align-items:center;gap:5px;padding:0 8px;min-height:32px}.legend .cellkey svg{color:var(--muted)}
+.legend i.cellband{background:var(--muted);opacity:.35;margin-right:0}
 .chartwrap{position:relative;padding:0 8px 10px}.chartwrap canvas{display:block;width:100%;height:190px;touch-action:pan-y}
+.chartwrap.low canvas{height:120px}   /* Cell voltages: three charts in one card */
 .cross{position:absolute;top:8px;bottom:32px;width:1px;background:var(--fg);opacity:.5;pointer-events:none}
 .charttip{position:absolute;top:0;z-index:2;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 9px;font-size:12px;box-shadow:var(--shadow);pointer-events:none;max-width:240px}
 .charttip .tiprows{display:flex;flex-direction:column;gap:1px;margin-top:3px}.charttip small{color:var(--muted)}

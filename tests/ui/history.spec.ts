@@ -174,6 +174,30 @@ test("History: a series silent for hours in the middle (the Alpha Pro off) is no
   expect(errors).toEqual([]);
 });
 
+test("History: Cell voltages shows per battery a band from the lowest to the highest cell and the four cells; the database is on Settings", async ({ page }) => {
+  const errors = await setUp(page, { theme: "dark" });
+  await open(page, "#power", "#eViews [data-view=history]");
+  await expect(page.locator("#eChCell3")).toBeVisible();
+  const got = await page.evaluate(() => [1, 2, 3].map(b => { const o = (document.getElementById(`eChCell${b}`) as any)._map.opt;
+    return { labels: o.series.map((s: any) => s.label), dashes: o.series.map((s: any) => s.dash.length), band: o.band.pts.length, fixed: o.fixed,
+             inBand: o.band.pts.every((p: any) => p.lo <= p.hi), now: document.getElementById(`eChCell${b}Now`)!.textContent }; }));
+  for (const g of got) {
+    expect(g.labels).toEqual(["Cell 1", "Cell 2", "Cell 3", "Cell 4"]);
+    expect(g.dashes).toEqual([0, 2, 2, 4]);                                 // a line pattern per cell
+    expect(g.band).toBeGreaterThan(100); expect(g.inBand).toBe(true);
+    expect(g.fixed).toEqual(got[0].fixed);                                   // one scale for the three batteries
+    expect(g.now).toMatch(/^now \d\.\d{3}–\d\.\d{3} V · spread \d+ mV$/);
+  }
+  expect(await page.locator(".chartcard h3", { hasText: "Cell voltages" }).count()).toBe(1);     // one card for the three
+  await expect(page.locator("#eHist #eHStatFold")).toHaveCount(0);
+  await page.locator("#eViews [data-view=settings]").click();
+  await expect(page.locator("#eSetDb #eHStatFold")).toBeVisible();
+  await expect(page.locator("#eHStatFold")).not.toHaveAttribute("open");     // folded by default
+  await page.locator("#eHStatFold summary").click();
+  await expect(page.locator("#eHStat")).toContainText("Records");
+  expect(errors).toEqual([]);
+});
+
 test("Energy: a silent MasterBus device is shown above every view and marks the tile; Settings has its notification", async ({ page }) => {
   const errors = await setUp(page, { theme: "dark" });
   await page.route(/\/api\/power\/api\/masterbus-devices/, route => route.fulfill({ status: 200, contentType: "application/json",

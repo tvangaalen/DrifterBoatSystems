@@ -48,7 +48,7 @@ const m = {
                 D.api("power", "/api/bluetooth-coordinator").then(d => coord = d).catch(() => {}), D.api("power", "/api/bluetooth-events?limit=40").then(d => bleEv = d).catch(() => {}));
     }
     if (D.visibleIs("power") && view === "history") {
-      jobs.push(D.api("power", "/api/history/status").then(d => hstat = d).catch(() => {}), D.api("power", "/api/reports/battery-health").then(d => report = d).catch(() => {}));
+      jobs.push(D.api("power", "/api/reports/battery-health").then(d => report = d).catch(() => {}));
       if (chartFor !== hours || Date.now() - chartT > 60000) {      // the chart sample changes slowly: once a minute is plenty
         chartT = Date.now(); chartFor = hours;
         const end = new Date(), start = new Date(+end - hours * 3600e3);
@@ -59,6 +59,7 @@ const m = {
     }
     if (D.visibleIs("power") && view === "settings" && !setDirty) jobs.push(D.api("power", "/api/settings").then(d => settings = d).catch(() => {}),
       D.api("power", "/api/notifications").then(d => notif = d).catch(() => {}), D.api("power", "/api/shore-auto").then(d => shoreAuto = d).catch(() => {}));
+    if (D.visibleIs("power") && view === "settings") jobs.push(D.api("power", "/api/history/status").then(d => hstat = d).catch(() => {}));
     await Promise.all(jobs);
   },
   badge() {
@@ -80,7 +81,7 @@ const m = {
     el.innerHTML = `<div id="eDown"></div>
       <div class="u-m-4-0-14 u-maxw-460 seg" role="tablist" id="eViews">
         <button type="button" data-view="batt" aria-pressed="true">Batteries</button><button type="button" data-view="now" aria-pressed="false">Control</button><button type="button" data-view="history" aria-pressed="false">History</button><button type="button" data-view="settings" aria-pressed="false">Settings</button></div>
-      <div id="eBatt"></div><div id="eNow" hidden></div><div id="eHist" hidden></div><div id="eSet" hidden></div>`;
+      <div id="eBatt"></div><div id="eNow" hidden></div><div id="eHist" hidden></div><div id="eSet" hidden></div><div id="eSetDb" hidden></div>`;
     el.addEventListener("click", onClick); el.addEventListener("change", onChange);
     el.addEventListener("input", e => { if (e.target.closest("#eSetForm")) { setDirty = true; validateSettings(); }
       else if (e.target.closest(".dual")) zoomInput(e.target); });
@@ -89,7 +90,7 @@ const m = {
   render() {
     $("eDown").innerHTML = (m.state.err ? D.downCard(m) + '<div class="u-h-12"></div>' : "") + silentCard();
     document.querySelectorAll("#eViews button").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === view));
-    $("eNow").hidden = view !== "now"; $("eBatt").hidden = view !== "batt"; $("eHist").hidden = view !== "history"; $("eSet").hidden = view !== "settings";
+    $("eNow").hidden = view !== "now"; $("eBatt").hidden = view !== "batt"; $("eHist").hidden = view !== "history"; $("eSet").hidden = $("eSetDb").hidden = view !== "settings";
     if (view === "now") renderNow(); else if (view === "batt") renderBatt(); else if (view === "history") renderHistory(); else renderSettings();
     // History keeps the view tabs, periods and zoom slider at the top: the tabs move into its fixed head while it is shown
     const tabs = $("eViews"), head = $("eHistHead");
@@ -388,11 +389,12 @@ const LOAD_META = [["inverter", "Inverter", "#a78bfa"], ["charger_start", "Charg
 const BAT_META = [["total", "Total", "#11c5c8"], ["BATTERY 1", "Battery 1", "#f4a631"], ["BATTERY 2", "Battery 2", "#65d92f"], ["BATTERY 3", "Battery 3", "#ff6262"]];
 const RANGES = [[6, "6 h"], [24, "24 h"], [72, "3 d"], [168, "7 d"], [744, "31 d"]];
 const night = () => document.documentElement.dataset.theme === "night";
+const CELL_DASH = [[], [6, 3], [2, 3], [8, 3, 2, 3]];     // Cell voltages: a line pattern per cell (the colour is the battery's)
 const colorOf = (c, i) => night() ? `rgba(210,50,35,${[1, .75, .5, .35, .22, .14][i % 6]})` : c;   // night: shades of red only
 function seriesFrom(c) {
   const dash = (c.dashboard || []).map(r => ({t: Date.parse(r.captured_at), sp: r.source_power || [], lp: r.load_power || [], shore: r.shore_power})).sort((a, b) => a.t - b.t);
   const cap = ((m.state.data || {}).storage || {}).house || {}, bankAh = cap.capacity || 960, perAh = bankAh / 3;
-  const byBat = {}; for (const r of c.bms || []) (byBat[r.battery] = byBat[r.battery] || []).push({t: Date.parse(r.captured_at), cur: r.current, rem: r.remaining, spread: r.cell_spread});
+  const byBat = {}; for (const r of c.bms || []) (byBat[r.battery] = byBat[r.battery] || []).push({t: Date.parse(r.captured_at), cur: r.current, rem: r.remaining, spread: r.cell_spread, cells: r.cells});
   for (const k in byBat) byBat[k].sort((a, b) => a.t - b.t);
   // total SOC: the three batteries' remaining Ah at each battery-1 sample time (nearest earlier reading of the others)
   const tot = (byBat["BATTERY 1"] || []).map(p => { let sum = 0, n = 0;
@@ -477,11 +479,12 @@ function drawChart(canvas, opt) {
     const st = opt.step * Math.ceil(Math.max(hi, opt.step) / opt.step / 6); lo = 0; hi = Math.max(st, Math.ceil(hi / st) * st);
     ticks = []; for (let v = 0; v <= hi + 1e-9; v += st) ticks.push(v);
   } else if (!opt.fixed) { const pad = (hi - lo) * .06; hi += pad; if (!opt.stacked && !opt.columns && lo !== 0) lo -= pad; }
+  if (!ticks && opt.fixed && opt.tickStep) { ticks = []; for (let v = Math.ceil(lo / opt.tickStep - 1e-9) * opt.tickStep; v <= hi + 1e-9; v += opt.tickStep) ticks.push(v); }     // whole steps (Cell voltages)
   if (!ticks) ticks = [0, 1, 2, 3, 4].map(i => lo + (hi - lo) * i / 4);
   const X = t => L + (t - opt.t0) / (opt.t1 - opt.t0) * (R - L), Y = v => B - (v - lo) / (hi - lo) * (B - T);
   g.font = "11px -apple-system, Segoe UI, sans-serif"; g.fillStyle = muted; g.strokeStyle = line; g.lineWidth = 1;
   ticks.forEach((v, i) => { const y = Y(v); g.beginPath(); g.moveTo(L, y); g.lineTo(R, y); g.stroke();
-    g.textAlign = "right"; g.fillText(opt.left ? Math.round(v * opt.left.mul) : Math.abs(hi - lo) >= 20 ? Math.round(v) : v.toFixed(1), L - 6, y + 4);
+    g.textAlign = "right"; g.fillText(opt.left ? Math.round(v * opt.left.mul) : opt.dec != null ? v.toFixed(opt.dec) : Math.abs(hi - lo) >= 20 ? Math.round(v) : v.toFixed(1), L - 6, y + 4);
     if (opt.right && !opt.right.step) { g.textAlign = "left"; g.fillText(Math.round(v / opt.right.per) + (i === ticks.length - 1 ? " " + opt.right.unit : ""), R + 6, y + 4); } });
   if (opt.right && opt.right.step) {     // its own steps (amps): a short tick and the value at each
     const top = hi / opt.right.per, bot = lo / opt.right.per, st = opt.right.step * Math.max(1, Math.ceil((top - bot) / opt.right.step / 6)); g.textAlign = "left";
@@ -530,12 +533,19 @@ function drawChart(canvas, opt) {
       base.forEach((p, i) => acc[i] += Math.max(0, (s.pts[i] || {}).v || 0));
     });
   } else { const gaps = [];
+    if (opt.band) {     // a shaded band from the lowest to the highest value (Cell voltages: lowest to highest cell)
+      const pts = opt.band.pts.filter(p => p.lo != null && p.hi != null);
+      if (pts.length > 1) { g.fillStyle = colorOf(opt.band.color, 0); g.globalAlpha = .28; g.beginPath();
+        pts.forEach((p, i) => g[i ? "lineTo" : "moveTo"](X(p.t), Y(p.hi)));
+        for (let i = pts.length - 1; i >= 0; i--) g.lineTo(X(pts[i].t), Y(pts[i].lo));
+        g.closePath(); g.fill(); g.globalAlpha = 1; }
+    }
     opt.series.forEach((s, k) => {     // smooth lines that run on where data is missing (that stretch is dimmed below)
-      g.strokeStyle = colorOf(s.color, k); g.lineWidth = s.width || 1.6; g.lineJoin = "round"; g.beginPath(); let run = [], last = null;
+      g.strokeStyle = colorOf(s.color, k); g.lineWidth = s.width || 1.6; g.lineJoin = "round"; g.setLineDash(s.dash || []); g.beginPath(); let run = [], last = null;
       for (const p of s.pts) { if (p.v == null) continue;
         if (last != null && p.t - last > Math.max(600e3, span / 150)) gaps.push([last, p.t]);
         run.push([X(p.t), Y(p.v)]); last = p.t; }
-      if (run.length > 1) smoothPath(g, run); g.stroke();
+      if (run.length > 1) smoothPath(g, run); g.stroke(); g.setLineDash([]);
     });
     opt = {...opt, gaps: gaps.sort((a, b) => a[0] - b[0]).reduce((out, gp) => { const z = out[out.length - 1];     // merged
       if (z && gp[0] <= z[1]) z[1] = Math.max(z[1], gp[1]); else out.push([...gp]); return out; }, [])};
@@ -554,7 +564,7 @@ function crosshair(canvas, tip, ev) {      // the values at the touched time
   const t = mp.opt.t0 + (x - mp.L) / (mp.R - mp.L) * (mp.opt.t1 - mp.opt.t0);
   const near = pts => { let lo = 0, hi = pts.length - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (pts[mid].t < t) lo = mid + 1; else hi = mid; } return pts[lo]; };
   const rows = mp.opt.series.map((s, k) => { const p = s.pts.length ? near(s.pts) : null;
-    return `<span><i style="background:${colorOf(s.color, k)}"></i>${esc(s.label)} <b>${p && p.v != null ? num(p.v, Math.abs(p.v) < 20 ? 1 : 0) : "–"}</b></span>`; }).join("");
+    return `<span><i style="background:${colorOf(s.color, k)}"></i>${esc(s.label)} <b>${p && p.v != null ? num(p.v, mp.opt.tipDec ?? (Math.abs(p.v) < 20 ? 1 : 0)) : "–"}</b></span>`; }).join("");
   const none = (mp.opt.gaps || []).some(([a, b]) => t >= a && t <= b);     // a bridged stretch: its values are not measured
   tip.innerHTML = `<b>${D.dayTime(t)}</b> ${mp.opt.tip || mp.opt.unit ? `<small>${esc(mp.opt.tip || mp.opt.unit)}</small>` : ""}${none ? ` <small>· no data, line drawn through</small>` : ""}<div class="tiprows">${rows}</div>`;
   tip.hidden = false; tip.style.left = Math.min(r.width - tip.offsetWidth - 4, Math.max(4, x - tip.offsetWidth / 2)) + "px";
@@ -611,6 +621,13 @@ function renderCharts() {
   const S = seriesFrom(chart), p1 = Date.parse(chart.latest), p0 = Date.parse(chart.cutoff);
   const t0 = p0 + (p1 - p0) * zoom[0] / 1000, t1 = p0 + (p1 - p0) * zoom[1] / 1000;     // the zoomed part of the period
   zoomShow(t0, t1);
+  // Cell voltages (the user's choice of 2026-12-08, mockups 1 and 5 combined): per battery a band from its lowest to its
+  // highest cell and the four cells as lines; one scale for the three, from the cells in the part shown
+  const cellPts = k => (S.byBat[k] || []).filter(p => Array.isArray(p.cells) && p.cells.length);
+  let cLo = Infinity, cHi = -Infinity;
+  for (const [k] of BAT_META.slice(1)) for (const p of cellPts(k)) if (p.t >= t0 && p.t <= t1) for (const c of p.cells) { cLo = Math.min(cLo, c); cHi = Math.max(cHi, c); }
+  const cellRange = isFinite(cLo) ? [Math.floor((cLo - 20) / 50) * .05, Math.ceil((cHi + 20) / 50) * .05] : [3.0, 3.5];
+  const cellSpan = cellRange[1] - cellRange[0], cellStep = cellSpan <= .25 + 1e-9 ? .05 : cellSpan <= .5 + 1e-9 ? .1 : .2;
   /** @type {[string, string, string, any][]} */
   const defs = [
     ["eChSoc", "State of charge", "%", {columns: true, fixed: [0, 100], series: [{label: "Total", color: BAT_META[0][2], width: 2.6, line: true, pts: S.tot},
@@ -619,18 +636,34 @@ function renderCharts() {
     ["eChLoad", "DC consumers", "W · A", {columns: true, step: 100, right: {unit: "A", per: houseV(), step: 5}, series: LOAD_META.map(([k, l, c], i) => ({label: l, color: c, pts: S.dash.map(r => ({t: r.t, v: r.lp[i]}))}))}],
     ["eChCur", "Battery current", "W · A", {columns: true, zero: true, tip: "A", left: {mul: houseV(), step: 200}, right: {unit: "A", per: 1, step: 20}, series: BAT_META.slice(1).map(([k, l, c]) => ({label: l, color: c, pts: (S.byBat[k] || []).map(p => ({t: p.t, v: p.cur}))}))}],
     ["eChSpread", "Cell spread", "mV", {series: BAT_META.slice(1).map(([k, l, c]) => ({label: l, color: c, pts: (S.byBat[k] || []).map(p => ({t: p.t, v: p.spread}))}))}],
+    ...BAT_META.slice(1).map(([k, l, c], b) => /** @type {[string, string, string, any]} */ ([`eChCell${b + 1}`, l, "V", {card: "Cell voltages", fixed: cellRange, tickStep: cellStep, dec: 2, tipDec: 3,
+      band: {color: c, pts: cellPts(k).map(p => ({t: p.t, lo: Math.min(...p.cells) / 1000, hi: Math.max(...p.cells) / 1000}))},
+      series: CELL_DASH.map((dash, i) => ({label: `Cell ${i + 1}`, color: c, width: 1.3, dash, pts: cellPts(k).map(p => ({t: p.t, v: p.cells[i] != null ? p.cells[i] / 1000 : null}))}))}])),
   ];
   if (!box.dataset.built) {
     box.dataset.built = "1";
-    box.innerHTML = defs.map(([id, title, unit]) => `<div class="card chartcard"><div class="hd"><h3>${title}</h3><span class="muted">${unit}</span></div>
-      <div class="chartwrap no-swipe"><canvas id="${id}"></canvas><div class="cross" hidden></div><div class="charttip" hidden></div></div><div class="legend" id="${id}Leg"></div></div>`).join("")   // the legend under the chart
+    const wrap = (id, low = false) => `<div class="chartwrap no-swipe${low ? " low" : ""}"><canvas id="${id}"></canvas><div class="cross" hidden></div><div class="charttip" hidden></div></div>`;
+    // a def with `card` shares one card with the defs after it of the same card (Cell voltages: a chart per battery)
+    box.innerHTML = defs.map(([id, title, unit, o], i) => { const prev = defs[i - 1], next = defs[i + 1];
+      if (!o.card) return `<div class="card chartcard"><div class="hd"><h3>${title}</h3><span class="muted">${unit}</span></div>
+      ${wrap(id)}<div class="legend" id="${id}Leg"></div></div>`;   // the legend under the chart
+      const first = !prev || prev[3].card !== o.card, last = !next || next[3].card !== o.card;
+      return `${first ? `<div class="card chartcard"><div class="hd"><h3>${o.card}</h3><span class="muted">${unit}</span></div>` : ""}
+      <div class="subhd"><b>${title}</b><span class="muted num" id="${id}Now"></span></div>${wrap(id, true)}<div class="legend" id="${id}Leg"${last ? "" : " hidden"}></div>${last ? "</div>" : ""}`; }).join("")
       + `<div class="card chartcard"><div class="hd"><h3>Alarms</h3><span class="muted">per battery</span></div><div class="alarmbody" id="eAlarmBody"></div></div>`;
     for (const [id] of defs) { const cv = $(id), tip = cv.parentElement.querySelector(".charttip");
       const move = e => crosshair(cv, tip, e), leave = () => { tip.hidden = true; cv.parentElement.querySelector(".cross").hidden = true; };
       cv.addEventListener("pointermove", move); cv.addEventListener("pointerdown", move); cv.addEventListener("pointerleave", leave); }
   }
   for (const [id, , unit, o] of defs) {
-    const one = solo[id] && o.series.some(s => s.label === solo[id]) ? solo[id] : null;
+    if (o.card) {     // the cells: a key of the line patterns (no solo), and the battery's lowest and highest cell now
+      $(id + "Leg").innerHTML = CELL_DASH.map((d, i) => `<span class="cellkey"><svg width="18" height="6"><line x1="0" y1="3" x2="18" y2="3" stroke="currentColor" stroke-width="1.6" stroke-dasharray="${d.join(" ")}"/></svg>Cell ${i + 1}</span>`).join("")
+        + `<span class="cellkey"><i class="cellband"></i>lowest to highest cell</span>`;
+      const lastP = o.band.pts[o.band.pts.length - 1];
+      $(id + "Now").textContent = lastP ? `now ${lastP.lo.toFixed(3)}–${lastP.hi.toFixed(3)} V · spread ${Math.round((lastP.hi - lastP.lo) * 1000)} mV` : "";
+      drawChart($(id), {...o, unit, t0, t1}); continue;
+    }
+    const one =solo[id] && o.series.some(s => s.label === solo[id]) ? solo[id] : null;
     $(id + "Leg").innerHTML = o.series.map((s, k) => `<button type="button" data-solo="${id}" data-label="${esc(s.label)}" aria-pressed="${s.label === one}" class="${one && s.label !== one ? "off" : ""}"
       title="${s.label === one ? "Show all" : `Show only ${esc(s.label)}`}"><i style="background:${colorOf(s.color, k)}"></i>${esc(s.label)}</button>`).join("");
     // one series on its own: a battery's band is then its whole state of charge, not its share of the bank
@@ -703,7 +736,7 @@ function battFlow(bats) {
     + `<div class="bflow hint"><span class="el"></span><span class="u-flex-1 u-ta-right">← charged (in)</span><span class="bz"></span><span class="u-flex-1">discharged (out) →</span></div>`;
 }
 function renderHistory() {
-  const box = $("eHist"), r = report || {}, h = hstat || {}, MB = v => v == null ? "–" : v >= 1e9 ? (v / 1e9).toFixed(2) + " GB" : (v / 1e6).toFixed(0) + " MB";
+  const box = $("eHist"), r = report || {};
   if (!box.dataset.built) {
     box.dataset.built = "1";
     box.innerHTML = `<div class="histhead" id="eHistHead"><div class="u-d-flex u-gap-8 u-ai-center u-mb-12"><div class="u-maxw-460 u-flex-1 seg" id="eRange">${RANGES.map(([h, l]) => `<button type="button" data-hours="${h}" aria-pressed="${h === hours}">${l}</button>`).join("")}</div>
@@ -722,9 +755,7 @@ function renderHistory() {
             <button class="btn sm" type="button" id="eRepRun">Run report</button></div></div>
           <div class="row" id="eRepStatus"></div></div>
           <details class="lfold repfold" id="eRepFold" hidden><summary><b>Report</b><span class="muted" id="eRepSum"></span>${icon("chev", "i chev")}</summary>
-          <div class="mdreport" id="eRepOut"></div></details></div></div>
-      <div class="stack"><details class="card fold" id="eHStatFold"><summary class="hd"><h3>History database</h3><span class="muted num" id="eHStatSum"></span>${icon("chev", "i chev")}</summary>
-        <div class="rows" id="eHStat"></div></details></div></div>`;     // folded by default; built once, so it stays as the user left it
+          <div class="mdreport" id="eRepOut"></div></details></div></div></div>`;
   }
   const running = r.state === "running";
   $("eRepRun").disabled = running;
@@ -734,18 +765,28 @@ function renderHistory() {
   if (r.markdown && out.dataset.src !== r.finished_at) { out.innerHTML = md(r.markdown); out.dataset.src = r.finished_at; }
   $("eRepFold").hidden = !r.markdown;      // folded by default; it stays as the user left it
   $("eRepSum").textContent = r.markdown ? `${r.days} days · ${D.dayTime(Date.parse(r.finished_at))}` : "";
+  clearTimeout(reportT); if (running && D.visibleIs("power")) reportT = setTimeout(() => D.poll(m, true), 3000);
+  renderCharts();
+}
+
+// The history database (on Settings since 2026-12-08, the user's choice): built once and folded by default, beside the
+// settings form (which a save rebuilds), so a poll never folds it again.
+function renderDb() {
+  const box = $("eSetDb"), h = hstat || {}, MB = v => v == null ? "–" : v >= 1e9 ? (v / 1e9).toFixed(2) + " GB" : (v / 1e6).toFixed(0) + " MB";
+  if (!box.dataset.built) { box.dataset.built = "1";
+    box.innerHTML = `<details class="u-maxw-720 u-mt-12 card fold" id="eHStatFold"><summary class="hd"><h3>History database</h3><span class="muted num" id="eHStatSum"></span>${icon("chev", "i chev")}</summary>
+      <div class="rows" id="eHStat"></div></details>`; }
   $("eHStatSum").textContent = hstat ? `${num(h.span_days, 0)} days · ${MB(h.size_bytes)}` : "";
   $("eHStat").innerHTML = hstat ? `
     <div class="row"><span class="k">Records</span><span class="v">${(h.records || 0).toLocaleString("en-GB")}<small>${num(h.records_per_day, 0)} per day</small></span></div>
     <div class="row"><span class="k">Covers</span><span class="v">${num(h.span_days, 1)} days<small>${h.oldest ? D.dayTime(Date.parse(h.oldest)) : "–"} – ${h.newest ? D.dayTime(Date.parse(h.newest)) : "–"} · kept ${h.retention_days} days</small></span></div>
     <div class="row"><span class="k">File size</span><span class="v">${MB(h.size_bytes)}<small>at full retention ~${MB(h.projected_bytes_at_retention)} · reusable ${MB(h.reusable_bytes)}</small></span></div>
     <div class="row"><span class="k">Free disk</span><span class="v">${MB(h.disk_free_bytes)}</span></div>` : `<div class="empty">Loading…</div>`;
-  clearTimeout(reportT); if (running && D.visibleIs("power")) reportT = setTimeout(() => D.poll(m, true), 3000);
-  renderCharts();
 }
 
 // ------------------------------------------------------------------ Settings
 function renderSettings() {
+  renderDb();
   const box = $("eSet");
   if (!settings) { box.innerHTML = `<div class="empty">Loading settings…</div>`; return; }
   // never wipe an unsaved change, or the field you are in (clicked, nothing typed yet), on a poll

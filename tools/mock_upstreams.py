@@ -100,9 +100,9 @@ class Power:
             dash.append({"id": i, "captured_at": iso, "source_power": [ch, alt, solar], "source_current": [ch / 13.3, alt / 13.9, solar / 13.3],
                          "load_power": [0.0, 6.0, 0.0, 4.2, 9.0 if alt else 0.0, 80 + 40 * math.sin(i / 7)], "shore_power": ch * 1.1, "shore_connected": ch > 0})
             for b in (1, 2, 3):
-                cur = (solar + alt + ch - 140) / 13.3 / 3 + (b - 2) * 0.4
+                cur = (solar + alt + ch - 140) / 13.3 / 3 + (b - 2) * 0.4; sp = 8 + b * 3 + (6 if alt else 0); base = 3325 + round(20 * day)
                 bms.append({"id": i * 3 + b, "captured_at": iso, "battery": f"BATTERY {b}", "voltage": 13.3, "current": round(cur, 1),
-                            "remaining": 240 + 50 * math.sin(i / 60) + b * 3, "cell_spread": 8 + b * 3 + (6 if alt else 0)})
+                            "remaining": 240 + 50 * math.sin(i / 60) + b * 3, "cell_spread": sp, "cells": [base, base + 2, base - 1, base + 2 - sp]})
         cut = datetime.fromtimestamp(now - hours * 3600).astimezone().isoformat()
         return {"bms": bms, "dashboard": dash, "bms_count": len(bms), "dashboard_count": n, "latest": datetime.fromtimestamp(now).astimezone().isoformat(),
                 "cutoff": cut, "zoom_hours": hours, "max_hours": 744.0, "server_cached": True}
