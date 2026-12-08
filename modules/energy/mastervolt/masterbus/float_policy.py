@@ -30,7 +30,7 @@ SOURCES = (
     ("solar", SOLAR, 18, 19, 14, 15, 3),
     ("alternator", ALTERNATOR, 37, 38, 33, 34, 5),
 )
-FLOAT_STATE, BULK_STATE = 3, 1
+FLOAT_STATE, BULK_STATE, ABSORPTION_STATE = 3, 1, 2
 
 
 class FloatProtection:
@@ -62,14 +62,14 @@ class FloatProtection:
         self.started_callback: Callable[[], None] | None = None  # called once when Float freshly latches
 
     # ---- the two verified commands --------------------------------------------------------------------------
-    def _force_state(self, label: str, name: str, target: float, addr, command_field, commit_field, state_field) -> dict:
+    def _force_state(self, label: str, name: str, target: float, addr, command_field, commit_field, state_field, also=()) -> dict:
         before = self.io.read_field(addr, state_field, 0.7)
         number = state_number(before)
-        if number == int(target):
+        if number in (int(target), *also):
             return {"changed": False, "state": before}
         self.io.write_bool(addr, command_field, commit_field, True)
         time.sleep(SETTLE_SECONDS)
-        reached, value, samples = self.io.wait_for(addr, state_field, target, timeout=5)
+        reached, value, samples = self.io.wait_for(addr, state_field, target, timeout=5, also=also)
         if not reached:
             raise RuntimeError(f"{name} {label} verify failed: {samples}")
         return {"changed": True, "state": value, "samples": samples}
@@ -79,8 +79,12 @@ class FloatProtection:
         return self._force_state("Float", name, float(FLOAT_STATE), addr, command_field, commit_field, state_field)
 
     def force_bulk(self, name, addr, command_field, commit_field, state_field) -> dict:
-        """Issue the device's Bulk event and verify charger state 1."""
-        return self._force_state("Bulk", name, float(BULK_STATE), addr, command_field, commit_field, state_field)
+        """Issue the device's Bulk event and verify that it charges again: state 1, or 2 (Absorption).
+
+        A charger whose battery voltage is already high skips Bulk and goes straight to Absorption (seen on the
+        CombiMaster on 2026-12-08: 3 -> 2 with 101 A); that is a successful resume, not a failure."""
+        also = (float(ABSORPTION_STATE),)
+        return self._force_state("Bulk", name, float(BULK_STATE), addr, command_field, commit_field, state_field, also)
 
     # ---- one pass of the policy -----------------------------------------------------------------------------
     def _read_details(self):

@@ -95,8 +95,10 @@ class BusIO:
                             return value
         raise TimeoutError(f"No Btm3 response {addr:06X}:{field}")
 
-    def wait_for(self, addr: int, field: int, target: float, timeout: float = 4, tolerance: float = 0.05):
-        """Poll until the field has been at `target` twice in a row. Returns (reached, last value, samples)."""
+    def wait_for(self, addr: int, field: int, target: float, timeout: float = 4, tolerance: float = 0.05, also=()):
+        """Poll until the field has been at `target` (or one of the values in `also`) twice in a row.
+        Returns (reached, last value, samples)."""
+        targets = (target, *also)
         end = time.monotonic() + timeout
         hits = 0
         samples: list = []
@@ -109,7 +111,7 @@ class BusIO:
                 continue
             samples.append(value)
             last = value
-            if value is not None and abs(value - target) <= tolerance:
+            if value is not None and any(abs(value - t) <= tolerance for t in targets):
                 hits += 1
                 if hits >= 2:
                     return True, last, samples
