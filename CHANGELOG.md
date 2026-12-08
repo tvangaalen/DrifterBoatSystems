@@ -69,6 +69,8 @@
   (mockup 4)
 - HVAC: the thermostat as a round dial (Nest-style): ticks from 5 to 30 °C, the range between room and target lit, the
   target large in the middle; orange while heating, dimmed in Night
+- HVAC: the dial as mockup 2: a dark face where only the ticks between room and target light up (orange while heating),
+  the target as the long tick and the large number
 
 ## 1.4
 
