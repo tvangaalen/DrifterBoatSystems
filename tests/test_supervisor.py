@@ -21,7 +21,7 @@ class Rig:
         self.ports = {"energy": 8000, "anchor": 8766, "guard": 8095, "washer": 8080, "enginelog": 8097}
         self.up = {self.ports[n] for n in up}; self.started, self.stopped = [], []; self.clock = Clock()
         self.logs = {n: self.data / "logs" / f"{n}.console.log" for n in S.LOG_NAMES}
-        self.sup = S.Supervisor(ports=self.ports, data=self.data, listening=lambda: set(self.up), start=self.started.append,
+        self.sup = S.Supervisor(names=tuple(self.ports), ports=self.ports, data=self.data, listening=lambda: set(self.up), start=self.started.append,
                                 stop=self._stop, precheck=precheck, clock=self.clock, logs=self.logs, start_async=False)
 
     def _stop(self, n): self.stopped.append(n); self.up.discard(self.ports[n])

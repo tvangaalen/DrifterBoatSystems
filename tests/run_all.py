@@ -40,6 +40,7 @@ SUITES = [  # (name, folder, command)
     ("guard-api", ROOT / "modules/guard", [python("guard"), "-m", "unittest", "test_guard"]),
     ("washer", ROOT / "modules/washer", [python("washer"), "-m", "unittest", "test_washer"]),
     ("enginelog", ROOT / "modules/enginelog", [python("enginelog"), "-m", "unittest", "test_enginelog"]),
+    ("hvac", ROOT / "modules/hvac", [python("hvac"), "-m", "unittest", "test_hvac"]),
 ]
 
 unknown = set(ONLY) - {n for n, _, _ in SUITES}

@@ -3,7 +3,7 @@
   "live": "C:\\Drifter",
   "data": "C:\\DrifterData",
   "backup": {"dest": "C:\\DrifterBackups",
-             "keys": ["pushover.json", "anchor\\pushover.json", "anchor\\nfl.json", "guard\\pushover.json", "guard\\ezviz_token.json", "washer\\viomi_config.json", "gateway\\pushover.json"],
+             "keys": ["pushover.json", "anchor\\pushover.json", "anchor\\nfl.json", "guard\\pushover.json", "guard\\ezviz_token.json", "washer\\viomi_config.json", "hvac\\devices.json", "gateway\\pushover.json"],
              "maintenance": ["enginelog\\log.json"],
              "_comment": "tools/backup.py: what a back-up holds (relative to data): the keys and tokens, and the engine log (maintenance, fuel fills, engine alarms). dest is the default folder; the folder, the daily time and how many to keep are set on the System page (data\\gateway\\backup.json). Never the MasterVolt history database."},
   "modules": {
@@ -38,6 +38,11 @@
     "enginelog": {
       "name": "Engine log", "port": 8097, "dir": "modules\\enginelog",
       "command": [".venv\\Scripts\\python.exe", "-m", "enginelog"],
+      "health": "http:/health"
+    },
+    "hvac": {
+      "name": "HVAC", "port": 8098, "dir": "modules\\hvac",
+      "command": [".venv\\Scripts\\python.exe", "-m", "hvac"],
       "health": "http:/health"
     }
   }

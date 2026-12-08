@@ -75,6 +75,11 @@ ROUTES = {
         ("POST", r"/api/(fuel|maintenance)/[0-9a-f]{12}(/delete)?"),
         ("POST", r"/api/alarms/[0-9a-f]{12}/delete"),     # a logged engine alarm
     ],
+    "hvac": [  # HVAC: the heater's Tuya switch from the Tuya temperature sensor
+        ("GET", r"/api/(status|history)"),
+        ("POST", r"/api/(mode|settings|notify-test)"),
+        ("POST", r"/api/devices/(switch|sensor)"),       # IP, device id and local key (the key never comes back)
+    ],
 }
 COMPILED = {m: [(meth, re.compile(p + r"$")) for meth, p in rs] for m, rs in ROUTES.items()}
 # Every upstream request carries the module token (common/service.py), added after the gateway's own checks; drifterd
@@ -97,6 +102,7 @@ DEFAULT_CONFIG = {
         "guard": {"name": "BoatGuard", "url": "http://127.0.0.1:8095", "classic": None},
         "washer": {"name": "Washer", "url": "http://127.0.0.1:8080", "classic": None},
         "enginelog": {"name": "Engine log", "url": "http://127.0.0.1:8097", "classic": None},
+        "hvac": {"name": "HVAC", "url": "http://127.0.0.1:8098", "classic": None},
     },
 }
 
@@ -162,8 +168,9 @@ class Watchdog:
     (`alerts_pushover` in config.json); without them it only logs. Priority and sound per message: notifications.json next
     to that older file (the System page)."""
     DOWN_S, CHECK_S = 300, 60
-    NAMES = {"energy": "Energy", "anchor": "Anchor watch", "guard": "BoatGuard", "washer": "Washer", "enginelog": "Engine log"}
+    NAMES = {"energy": "Energy", "anchor": "Anchor watch", "guard": "BoatGuard", "washer": "Washer", "enginelog": "Engine log", "hvac": "HVAC"}
     WHY = {"energy": "Float protection and the battery connections are off while it is down.",
+           "hvac": "The heater is not switched while it is down: the switch stays as it was.",
            "anchor": "The anchor alarm and its push alerts are off while it is down."}
     HIGH = {"energy", "anchor"}                          # their own message, priority 1 by default: sounds even in quiet hours
     EVENTS = {"down_high": "Energy or anchor watch down", "down": "Another system down", "back": "System back"}

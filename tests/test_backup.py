@@ -11,7 +11,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import backup as B  # noqa: E402
 
 KEYS = ["pushover.json", "anchor/pushover.json", "anchor/nfl.json", "guard/pushover.json", "guard/ezviz_token.json", "washer/viomi_config.json",
-        "gateway/pushover.json"]
+        "hvac/devices.json", "gateway/pushover.json"]
 MAINT = ["enginelog/log.json"]
 
 
@@ -37,7 +37,7 @@ class BackupTest(unittest.TestCase):
         copied = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
         self.assertEqual(copied, sorted(KEYS[:-1] + MAINT + ["manifest.json"]))      # no history database, state or track; no .part
         self.assertEqual((folder / "enginelog/log.json").read_text(), "key of enginelog/log.json")
-        self.assertEqual(self.b.list()[0], {"name": r["name"], "t": self.t[0], "reason": "by hand", "keys": 6, "maintenance": 1})
+        self.assertEqual(self.b.list()[0], {"name": r["name"], "t": self.t[0], "reason": "by hand", "keys": 7, "maintenance": 1})
         self.assertEqual(self.b.info()["last"]["missing"], ["gateway/pushover.json"])
 
     def test_keeps_the_newest(self):
@@ -107,7 +107,7 @@ class BackupTest(unittest.TestCase):
         name = self.b.run()["name"]; folder = self.dest / name
         man = json.loads((folder / "manifest.json").read_text()); man["files"].append("../../evil.json")
         (folder / "manifest.json").write_text(json.dumps(man)); self.later(60)
-        self.assertEqual(self.b.list()[-1]["keys"], 6)
+        self.assertEqual(self.b.list()[-1]["keys"], 7)
         self.b.restore(name); self.assertFalse((self.data.parent / "evil.json").exists())
 
     def test_the_configured_lists(self):

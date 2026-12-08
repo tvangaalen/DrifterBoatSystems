@@ -20,6 +20,8 @@ guard = ["pyezviz==0.2.2.3", "fastapi==0.141.1", "starlette==1.6.0", "uvicorn==0
 washer = ["fastapi==0.141.1", "starlette==1.6.0", "uvicorn==0.52.4", "httpx==0.28.1", "python-miio==0.5.12", "micloud==0.6"]
 # the engine log (diesel fuel and maintenance), on FastAPI from the start; websockets for the engine data from the Orca Core (as the anchor watch)
 enginelog = ["websockets==13.1", "fastapi==0.141.1", "starlette==1.6.0", "uvicorn==0.52.4", "httpx==0.28.1"]
+# HVAC: a Tuya Wi-Fi switch and temperature sensor over Tuya's local protocol (tinytuya), on FastAPI from the start
+hvac = ["tinytuya==1.21.2", "fastapi==0.141.1", "starlette==1.6.0", "uvicorn==0.52.4", "httpx==0.28.1"]
 dev = ["ruff==0.14.14", "black==26.5.1"]   # black: MasterVolt's formatter
 
 [tool.uv]

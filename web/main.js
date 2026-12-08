@@ -5,5 +5,6 @@ import "./anchor.js";
 import "./guard.js";
 import "./washer.js";
 import "./enginelog.js";
+import "./hvac.js";
 
 Drifter.start();

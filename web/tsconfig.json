@@ -12,5 +12,5 @@
     "noImplicitAny": false,
     "skipLibCheck": true
   },
-  "include": ["main.js", "core/*.js", "energy.js", "anchor.js", "guard.js", "washer.js", "types.d.ts"]
+  "include": ["main.js", "core/*.js", "energy.js", "anchor.js", "guard.js", "washer.js", "hvac.js", "types.d.ts"]
 }

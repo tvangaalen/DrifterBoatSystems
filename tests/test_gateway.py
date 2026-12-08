@@ -185,6 +185,9 @@ class EngineLogRoutesTest(unittest.TestCase):
         self.assertTrue(ok("enginelog", "POST", "/api/alarms/0123456789ab/delete"))
         self.assertFalse(ok("enginelog", "POST", "/api/alarms/0123456789ab")); self.assertFalse(ok("enginelog", "POST", "/api/alarms"))
         self.assertFalse(ok("enginelog", "POST", "/api/alarms/../x/delete"))
+        self.assertTrue(ok("hvac", "GET", "/api/status")); self.assertTrue(ok("hvac", "GET", "/api/history"))
+        for p in ("/api/mode", "/api/settings", "/api/notify-test", "/api/devices/switch", "/api/devices/sensor"): self.assertTrue(ok("hvac", "POST", p))
+        self.assertFalse(ok("hvac", "POST", "/api/devices/other")); self.assertFalse(ok("hvac", "GET", "/api/devices/switch")); self.assertFalse(ok("hvac", "POST", "/api/status"))
 
 
 if __name__ == "__main__":

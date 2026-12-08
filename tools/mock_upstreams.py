@@ -2,7 +2,7 @@
 
 Never point this at, or run it instead of, the real servers: it only simulates. Commands change the fake state so
 the page's controls can be tried. Positions are a made-up spot, not an anchorage of this boat.
-Usage: py tools/mock_upstreams.py  (ports 18000 power, 18766 anchor, 18095 guard, 18080 washer, 18097 enginelog, localhost only)
+Usage: py tools/mock_upstreams.py  (ports 18000 power, 18766 anchor, 18095 guard, 18080 washer, 18097 enginelog, 18098 hvac, localhost only)
        --offset N moves every port up by N (the browser tests use 1000, so they never meet a mock someone left running)
 """
 from __future__ import annotations
@@ -342,6 +342,56 @@ class Washer:
         return 200, {"ok": True}
 
 
+class HVAC:
+    """The real HVAC controller (modules/hvac) on made-up devices in a temp folder: a heater that warms the cabin by
+    0.4 °C per tick while on and lets it cool 0.1 °C otherwise, and a week of made-up history. Nothing reaches Tuya."""
+    def __init__(self, clock=time.time):
+        import tempfile
+        sys.path.insert(0, str(ROOT / "modules" / "hvac"))
+        from hvac.controller import Controller
+        from hvac.store import Store
+        mock = self
+
+        class IO:
+            from hvac.tuya import TuyaError
+            def read(self, dev): return {"1": mock.on, "9": 0} if dev.get("switch_dp") else {"1": round(mock.temp * 10), "2": 54, "4": "high"}
+            def set_switch(self, dev, on): mock.on = on
+
+        class Push:
+            configured = True
+            def send(self, *a, **k): pass
+        self.clock, self.temp, self.on = clock, 17.4, True
+        store = Store(Path(tempfile.mkdtemp()) / "hvac")
+        for n in ("switch", "sensor"): store.set_device(n, {"id": "bf00mock00device0" + n[:2], "key": "MockLocalKey0000"})
+        now = clock(); day0 = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp() - 7 * 86400
+        for d in range(8):                                   # a week of made-up on/off periods: mornings and evenings
+            for h0, mins in ((6.5, 35 + 5 * (d % 3)), (8.0, 20), (18.0, 25 + 4 * (d % 4)), (21.5, 30)):
+                t = day0 + d * 86400 + h0 * 3600
+                if t + mins * 60 < now - 600: store.add_switch(t, True); store.add_switch(t + mins * 60, False)
+        for k in range(int((now - day0) // 300)):
+            t = day0 + k * 300; store._hist["temps"].append([round(t), round(18.6 + 1.4 * math.sin(t / 5400), 2), 54])
+        store.add_switch(now - 1500, True); store.update_state(mode="auto", on_since=now - 1500, off_since=None)
+        store.add_event(now - 1500, "On: Below 19.5 °C"); store.add_event(now - 4000, "Off: Reached 20.5 °C"); store.add_event(now - 9000, "Mode Auto (app)")
+        self.ctl = Controller(store, io=IO(), notifier=Push(), clock=clock)
+        self.ctl.tick()
+
+    def get(self, path, q):
+        if path == "/api/status": self.ctl.tick(); return 200, self.ctl.snapshot()
+        if path == "/api/history":
+            try: return 200, self.ctl.history(dict(x.split("=", 1) for x in q.split("&") if "=" in x).get("range", "today"))
+            except ValueError as e: return 400, {"detail": str(e)}
+        return 404, {"detail": "not found"}
+
+    def post(self, path, body):
+        try:
+            if path == "/api/mode": return 200, self.ctl.set_mode(str(body.get("mode")))
+            if path == "/api/settings": return 200, self.ctl.store.set_settings(body)
+            if path in ("/api/devices/switch", "/api/devices/sensor"): return 200, self.ctl.store.set_device(path.rsplit("/", 1)[1], body)
+            if path == "/api/notify-test": return 200, {"sent": True}
+        except ValueError as e: return 400, {"detail": str(e)}
+        return 404, {"detail": "not found"}
+
+
 class EngineLog:
     """Made-up fills, maintenance, engine alarms and engine data (no real position); create, change and delete work in memory."""
     def __init__(self):
@@ -396,6 +446,7 @@ def make(name, obj):
             path, _, q = self.path.partition("?")
             if name == "enginelog":
                 if path == "/api/log": return self._j(200, obj.log())
+            if name == "hvac": return self._j(*obj.get(path, q))
             if name == "power":
                 qs = dict(x.split("=", 1) for x in q.split("&") if "=" in x)
                 if path == "/api/history/chart-data": return self._j(200, obj.chart_data(float(qs.get("hours", 24))))
@@ -438,7 +489,7 @@ def make(name, obj):
 
         def do_POST(self):
             n = int(self.headers.get("Content-Length") or 0); body = json.loads(self.rfile.read(n) or b"{}")
-            if name in ("washer", "guard", "anchor", "power", "enginelog") and self.headers.get("X-Drifter-Token") != os.environ.get("DRIFTER_TOKEN"):   # the module contract
+            if name in ("washer", "guard", "anchor", "power", "enginelog", "hvac") and self.headers.get("X-Drifter-Token") != os.environ.get("DRIFTER_TOKEN"):   # the module contract
                 return self._j(403, {"ok": False, "error": "Request not sent by the Drifter gateway"})
             if name == "anchor":
                 try: obj.command(body); return self._j(200, {"ok": True, "state": obj.state()})
@@ -449,7 +500,7 @@ def make(name, obj):
 
 if __name__ == "__main__":
     OFF = int(sys.argv[sys.argv.index("--offset") + 1]) if "--offset" in sys.argv else 0
-    for name, port, obj in (("power", 18000, Power()), ("anchor", 18766, Anchor()), ("guard", 18095, Guard()), ("washer", 18080, Washer()), ("enginelog", 18097, EngineLog())):
+    for name, port, obj in (("power", 18000, Power()), ("anchor", 18766, Anchor()), ("guard", 18095, Guard()), ("washer", 18080, Washer()), ("enginelog", 18097, EngineLog()), ("hvac", 18098, HVAC())):
         port += OFF
         s = ThreadingHTTPServer(("127.0.0.1", port), make(name, obj)); s.daemon_threads = True
         threading.Thread(target=s.serve_forever, daemon=True).start(); print(f"mock {name} on http://127.0.0.1:{port}")
@@ -467,7 +518,7 @@ if __name__ == "__main__":
 
         class MockSupervisor(supervisor.Supervisor):
             def shutdown_all(self, on_done=None): super().shutdown_all(None)
-        fake = MockSupervisor(ports={"energy": 18000 + OFF, "anchor": 18766 + OFF, "guard": 18095 + OFF, "washer": 18080 + OFF, "enginelog": 18097 + OFF}, data=tmp, logs=logs,
+        fake = MockSupervisor(ports={"energy": 18000 + OFF, "anchor": 18766 + OFF, "guard": 18095 + OFF, "washer": 18080 + OFF, "enginelog": 18097 + OFF, "hvac": 18098 + OFF}, data=tmp, logs=logs,
                               start=lambda n: logging.info("mock supervisor: would start %s", n),
                               stop=lambda n: (logging.info("mock supervisor: would stop %s", n), time.sleep(1)))
         fake.start_thread()

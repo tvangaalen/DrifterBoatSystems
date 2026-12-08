@@ -1,0 +1,182 @@
+"""HVAC: the thermostat's decisions (safety first), the controller with fake devices (switching, read-back, pushes once per
+episode, the Tuya app followed), the files and the module contract. No test reaches a Tuya device, the network or Pushover."""
+import json, tempfile, unittest
+from pathlib import Path
+
+from hvac import VERSION  # noqa: F401  (puts common/ on sys.path)
+from fastapi.testclient import TestClient
+
+from hvac import tuya
+from hvac.api import create_app
+from hvac.controller import SWITCH_SILENT_S, Controller
+from hvac.store import DEFAULTS, Store, clean_settings
+from hvac.thermostat import decide, schedule
+
+TOKEN = {"X-Drifter-Token": "t"}
+S = dict(DEFAULTS)
+KEY = "Kx9pq2Lm4Rt8vWzQ"
+
+
+def dec(temp=18.0, *, now=10_000.0, minute=12 * 60, mode="auto", on_until=None, read_at=None, is_on=False, on_since=None, off_since=0.0, rest_until=None, s=S):
+    return decide(s, now=now, minute_of_day=minute, mode=mode, on_until=on_until, temp=temp, read_at=now if read_at is None else read_at,
+                  is_on=is_on, on_since=on_since, off_since=off_since, rest_until=rest_until)
+
+
+class ThermostatTest(unittest.TestCase):
+    def test_schedule(self):
+        self.assertEqual(schedule(S, 6 * 60 + 59), ("night", 16.0)); self.assertEqual(schedule(S, 7 * 60), ("day", 20.0))
+        self.assertEqual(schedule(S, 23 * 60), ("night", 16.0))
+        wrap = {**S, "day_from": "22:00", "night_from": "06:00"}           # a "day" across midnight
+        self.assertEqual(schedule(wrap, 23 * 60)[0], "day"); self.assertEqual(schedule(wrap, 12 * 60)[0], "night")
+
+    def test_auto_with_the_band(self):
+        self.assertTrue(dec(19.4).on); self.assertFalse(dec(19.6).on)                     # on at 19.5 (20 - 0.5)
+        self.assertTrue(dec(20.4, is_on=True, on_since=9000).on); self.assertFalse(dec(20.5, is_on=True, on_since=9000).on)   # off at 20.5
+        self.assertFalse(dec(17.0, minute=2 * 60).on)                                      # night: 16.0, on at 15.5
+        self.assertFalse(dec(19.0, off_since=9900).on)                                     # minimum off time (5 min)
+
+    def test_safety_first(self):
+        d = dec(15.0, read_at=10_000 - 1201); self.assertEqual((d.on, d.safety), (False, "stale"))
+        d = dec(24.0, mode="on"); self.assertEqual((d.on, d.safety), (False, "max_temp"))
+        d = dec(15.0, is_on=True, on_since=10_000 - 10800); self.assertEqual((d.on, d.safety, d.rest), (False, "max_on", True))
+        d = dec(15.0, rest_until=10_500); self.assertEqual((d.on, d.safety), (False, "rest"))
+        d = dec(4.0, mode="off"); self.assertTrue(d.on and d.frost)                        # frost guard, also in Off
+        self.assertFalse(dec(4.0, mode="off", s={**S, "frost_on": False}).on)
+        self.assertFalse(dec(4.0, mode="off", read_at=0).on)                               # but never on an old reading
+
+    def test_modes(self):
+        self.assertFalse(dec(10.0, mode="off").on)
+        self.assertTrue(dec(22.0, mode="on", on_until=10_500).on)
+        self.assertFalse(dec(22.0, mode="on", on_until=9_000).on)                          # On ended: Auto decides
+
+    def test_settings_validation(self):
+        with self.assertRaisesRegex(ValueError, "Never above"): clean_settings({"max_c": 20}, S)
+        with self.assertRaisesRegex(ValueError, "HH:MM"): clean_settings({"day_from": "7:00"}, S)
+        with self.assertRaisesRegex(ValueError, "frost guard"): clean_settings({"frost_c": 10, "night_c": 10}, S)
+        with self.assertRaisesRegex(ValueError, "Unknown"): clean_settings({"x": 1}, S)
+        self.assertEqual(clean_settings({"day_c": 21}, S)["day_c"], 21.0)
+
+
+class FakeIO:
+    TuyaError = tuya.TuyaError
+
+    def __init__(self, temp=180, on=False):
+        self.temp, self.on, self.sent, self.switch_down, self.sensor_down, self.ignore = temp, on, [], False, False, False
+
+    def read(self, dev):
+        if dev.get("switch_dp"):
+            if self.switch_down: raise tuya.TuyaError("timeout")
+            return {"1": self.on, "9": 0}
+        if self.sensor_down: raise tuya.TuyaError("timeout")
+        return {"1": self.temp, "2": 55, "4": "high"}
+
+    def set_switch(self, dev, on):
+        self.sent.append(on)
+        if not self.ignore: self.on = on
+
+
+class Pushes:
+    configured = True
+
+    def __init__(self): self.sent = []
+    def send(self, title, message, priority=0, sound="", expire=None): self.sent.append((title, message, priority))
+
+
+class ControllerTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(); self.store = Store(self.dir.name)
+        for n in ("switch", "sensor"): self.store.set_device(n, {"id": "bf0123456789abcdef", "key": KEY})
+        self.t = 1_000_000.0; self.io = FakeIO(); self.push = Pushes()
+        self.c = Controller(self.store, io=self.io, notifier=self.push, clock=lambda: self.t, minute=lambda t: 12 * 60)
+        self.c.set_mode("auto")
+
+    def tearDown(self): self.dir.cleanup()
+
+    def tick(self, dt=10): self.t += dt; self.c.tick()
+
+    def test_heats_and_stops_with_read_back(self):
+        self.tick(); self.assertEqual((self.io.sent, self.io.on), ([True], True))        # 18.0 < 19.5
+        self.io.temp = 205; self.tick(); self.assertEqual(self.io.sent, [True, False])   # 20.5: off
+        h = self.c.history("today"); self.assertEqual((h["switch_ons"], len(h["minutes"])), (1, 24))
+        self.assertEqual([e[1].split(":")[0] for e in self.store.history()["events"]][-2:], ["On", "Off"])
+
+    def test_nothing_without_keys(self):
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup)
+        c = Controller(Store(d.name), io=self.io, notifier=self.push, clock=lambda: self.t, minute=lambda t: 720)
+        c.set_mode("auto"); self.io.sent.clear(); c.tick()
+        self.assertEqual((self.io.sent, self.push.sent), ([], [])); self.assertFalse(c.snapshot()["configured"])
+
+    def test_not_confirmed_is_logged(self):
+        self.io.ignore = True; self.tick()
+        self.assertEqual(self.io.sent, [True]); self.assertIn("not confirmed", self.store.history()["events"][-1][1])
+        self.assertIsNone(self.store.state()["on_since"])
+
+    def test_sensor_silent_stops_and_pushes_once(self):
+        self.tick(); self.assertTrue(self.io.on)
+        self.io.sensor_down = True
+        for _ in range(130): self.tick()                                                  # 21+ minutes
+        self.assertFalse(self.io.on)
+        self.assertEqual([p[0] for p in self.push.sent], ["HVAC safety stop"]); self.assertEqual(self.push.sent[0][2], 1)
+        self.io.sensor_down = False; self.tick(); self.io.sensor_down = True
+        for _ in range(130): self.tick()
+        self.assertEqual(len(self.push.sent), 2)                                          # a new episode: pushed again
+
+    def test_max_on_time_then_rest(self):
+        self.tick(); self.assertTrue(self.io.on)
+        self.tick(10800); self.assertFalse(self.io.on); self.assertIn("Maximum on time", self.push.sent[0][1])
+        self.tick(600); self.assertFalse(self.io.on)                                      # resting (15 min)
+        self.tick(400); self.assertTrue(self.io.on)
+
+    def test_switch_silent_pushed(self):
+        self.io.switch_down = True
+        for _ in range(SWITCH_SILENT_S // 10 + 1): self.tick()
+        self.assertIn("switch has not answered", self.push.sent[-1][1])
+
+    def test_follows_the_tuya_app_and_mode_off_switches_off(self):
+        self.c.set_mode("off"); self.io.on = True; self.tick()
+        self.assertEqual(self.io.sent, [False]); self.assertFalse(self.io.on)
+
+    def test_on_lasts_then_auto(self):
+        self.io.temp = 215; self.c.set_mode("on"); self.tick(); self.assertTrue(self.io.on)
+        self.tick(3600); self.assertEqual(self.store.state()["mode"], "auto"); self.assertFalse(self.io.on)
+
+    def test_frost_guard_pushes(self):
+        self.c.set_mode("off"); self.io.temp = 40; self.tick()
+        self.assertTrue(self.io.on); self.assertEqual(self.push.sent[-1][0], "HVAC frost guard on")
+
+
+class ApiTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(); self.store = Store(self.dir.name); self.io = FakeIO()
+        self.ctl = Controller(self.store, io=self.io, notifier=Pushes(), clock=lambda: 1_000_000.0, minute=lambda t: 720)
+        self.c = TestClient(create_app(self.ctl, token="t"))
+
+    def tearDown(self): self.dir.cleanup()
+
+    def post(self, path, body): return self.c.post(path, json=body, headers=TOKEN)
+
+    def test_contract(self):
+        self.assertEqual(self.c.get("/api/status").status_code, 403); self.assertEqual(self.c.get("/health").json()["module"], "hvac")
+
+    def test_keys_never_leave(self):
+        r = self.post("/api/devices/switch", {"id": "bf0123456789abcdef", "key": KEY, "version": "3.5"}); self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["key"], "…vWzQ")
+        st = self.c.get("/api/status", headers=TOKEN).text; self.assertNotIn(KEY, st)
+        self.assertEqual(self.post("/api/devices/switch", {"key": ""}).json()["key"], "…vWzQ")       # empty keeps it
+        self.assertEqual(json.loads((Path(self.dir.name) / "devices.json").read_text())["switch"]["key"], KEY)
+        self.assertEqual(self.post("/api/devices/switch", {"key": "short"}).status_code, 400)
+        self.assertEqual(self.post("/api/devices/switch", {"ip": "8.8.8.8"}).status_code, 400)
+        self.assertEqual(self.post("/api/devices/other", {}).status_code, 404)
+
+    def test_mode_settings_history(self):
+        self.assertEqual(self.post("/api/mode", {"mode": "on"}).json()["mode"], "on")
+        self.assertEqual(self.post("/api/mode", {"mode": "heat"}).status_code, 400)
+        r = self.post("/api/settings", {"day_c": 21, "notify": {"safety": {"priority": 2}}}); self.assertEqual(r.status_code, 400)   # no emergency
+        r = self.post("/api/settings", {"day_c": 21, "notify": {"safety": {"priority": 0, "sound": "siren"}}}); self.assertEqual(r.json()["day_c"], 21.0)
+        self.assertEqual(self.store.notify()["safety"]["sound"], "siren")
+        self.assertEqual(self.c.get("/api/history?range=week", headers=TOKEN).json()["step"], 86400)
+        self.assertEqual(self.c.get("/api/history?range=year", headers=TOKEN).status_code, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()

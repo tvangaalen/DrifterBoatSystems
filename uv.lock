@@ -343,6 +343,13 @@ guard = [
     { name = "starlette" },
     { name = "uvicorn" },
 ]
+hvac = [
+    { name = "fastapi" },
+    { name = "httpx" },
+    { name = "starlette" },
+    { name = "tinytuya" },
+    { name = "uvicorn" },
+]
 washer = [
     { name = "fastapi" },
     { name = "httpx" },
@@ -386,6 +393,13 @@ guard = [
     { name = "httpx", specifier = "==0.28.1" },
     { name = "pyezviz", specifier = "==0.2.2.3" },
     { name = "starlette", specifier = "==1.6.0" },
+    { name = "uvicorn", specifier = "==0.52.4" },
+]
+hvac = [
+    { name = "fastapi", specifier = "==0.141.1" },
+    { name = "httpx", specifier = "==0.28.1" },
+    { name = "starlette", specifier = "==1.6.0" },
+    { name = "tinytuya", specifier = "==1.21.2" },
     { name = "uvicorn", specifier = "==0.52.4" },
 ]
 washer = [
@@ -884,6 +898,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/b5/b4/205b0d5241d934e8add0c38aa924c4f9fb7330834ff11e5444db964ec3f9/starlette-1.6.0.tar.gz", hash = "sha256:d4e3ac5e546444960c710297a3c9fc3f7ebae1b7e963f3d36173b49da535be9b", size = 2716969, upload-time = "2026-08-08T18:27:57.512Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c8/cb/6a6a47d5b464bd08695d254f3da6e7986cc70c9fa5d778eda57538edfe56/starlette-1.6.0-py3-none-any.whl", hash = "sha256:a86dd39d14bb45f85a3d18525215a9ef0cfd1f192ac793220e72598c90335f0c", size = 75969, upload-time = "2026-08-08T18:27:56.196Z" },
+]
+
+[[package]]
+name = "tinytuya"
+version = "1.21.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "colorama" },
+    { name = "cryptography" },
+    { name = "requests" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0a/4e/e0446cc1b21d61af14e6dc4bf7dcda23d5579efd68d290c63f3d005754b5/tinytuya-1.21.2.tar.gz", hash = "sha256:062ad5d464facae9ceff701ee4a3e524ddac12183452c94335b0d67828a13071", size = 200762, upload-time = "2026-11-28T21:27:57.858Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/08/56/17ea716ba3a9b7955d214c5e2a660a7c840df4c9ed0837ef18c5aa0d776e/tinytuya-1.21.2-py3-none-any.whl", hash = "sha256:edac1dc9726713d4f6a7fc0c31ca4e24860b9901f2a99911390d192b6a9737bb", size = 178369, upload-time = "2026-11-28T21:27:56.789Z" },
 ]
 
 [[package]]

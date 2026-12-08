@@ -1,0 +1,259 @@
+// HVAC module: the heater's Tuya switch from the Tuya temperature sensor (mockup 4, the user's choice of 2026-12-08).
+// The thermostat and its safety run on the HVAC server (modules/hvac); this page only shows them and sends the mode,
+// the settings and the device keys.
+import Drifter from "./core/app.js";
+
+const D = Drifter, {$, esc, hm, num, dur, icon} = D;
+const EV = {safety: ["Safety stop", "Sensor silent, too warm, maximum on time or the switch not answering"], frost: ["Frost guard on", "The heater switched on below the frost limit"]};
+const MIN = ["min_off_s", "stale_s", "max_on_s", "rest_s", "on_hold_s"];       // kept in seconds, shown in minutes
+const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+let view = "hvac", span = "today", hist = null, histT = 0, histSpan = "", logOpen = false, setDirty = false;
+
+/** @param {any} s */
+const fresh = s => s.sensor && s.sensor.read_at != null && s.now - s.sensor.read_at <= s.settings.stale_s;
+/** @param {any} s */
+const heating = s => s.switch && s.switch.on === true;
+
+// ---- the thermometer: the column fills from 5 to 30 °C, a mark at the target
+/** @param {any} s @param {number} h */
+function thermo(s, h) {
+  const t = fresh(s) ? s.sensor.temp : null, tg = s.decision ? s.decision.target : null;
+  const y = (/** @type {number} */ c) => 85 - Math.max(0, Math.min(1, (c - 5) / 25)) * 78;
+  const top = t == null ? 85 : y(t), cls = t == null ? "none" : heating(s) ? "heat" : "idle";
+  return `<svg class="therm ${cls}" viewBox="0 0 40 110" style="height:${h}px" aria-hidden="true"><rect class="tube" x="14" y="5" width="12" height="82" rx="6"/>
+    <rect class="col" x="16.5" y="${top.toFixed(1)}" width="7" height="${(88 - top).toFixed(1)}"/><circle class="bulb" cx="20" cy="95" r="11"/>
+    ${tg != null ? `<line class="tgt" x1="27" x2="37" y1="${y(tg).toFixed(1)}" y2="${y(tg).toFixed(1)}"/>` : ""}</svg>`;
+}
+/** @param {any} s */
+const tempText = s => fresh(s) ? `${num(s.sensor.temp, 1)} °C` : "– °C";
+/** @param {any} s */
+function sub(s) {
+  const d = s.decision; if (!s.configured) return "Devices not set up: Settings";
+  if (!d) return "Starting…";
+  const parts = [`to ${num(d.target, 1)} · ${d.period}`];
+  if (fresh(s) && s.sensor.humidity != null) parts.push(`${num(s.sensor.humidity, 0)} % humidity`);
+  return parts.join(" · ");
+}
+/** @param {any} s @param {string} cls */
+const modeButtons = (s, cls) => `<div class="seg hmode ${cls}" role="group" aria-label="HVAC mode">${["off", "auto", "on"].map(k =>
+  `<button type="button" class="${cls === "intile" ? "tctl" : ""}" data-hmode="${k}" aria-pressed="${s.mode === k}">${k === "off" ? "Off" : k === "auto" ? "Auto" : "On"}</button>`).join("")}</div>`;
+
+// ---- safety chips: anything red holds the switch OFF (the server decides; this only shows it)
+/** @param {any} s */
+function chips(s) {
+  const st = s.settings, d = s.decision || {}, out = [];
+  if (!s.configured) return [["warn", "Devices not set up"]];
+  out.push(fresh(s) ? ["ok", `Sensor ${dur(s.now - s.sensor.read_at)} ago`] : ["bad", s.sensor.read_at ? `Sensor silent ${dur(s.now - s.sensor.read_at)}` : "No sensor reading"]);
+  out.push(s.switch.error ? ["bad", "Switch not answering"] : ["ok", "Switch answers"]);
+  out.push(s.rest_until ? ["warn", `Resting until ${hm(s.rest_until)}`] : [d.safety === "max_on" ? "bad" : "ok", `On ${Math.round((s.on_for_s || 0) / 60)} / ${Math.round(st.max_on_s / 60)} min`]);
+  out.push([d.safety === "max_temp" ? "bad" : "ok", `Max ${num(st.max_c, 0)} °C`]);
+  out.push(st.frost_on ? [d.frost ? "warn" : "ok", `Frost guard ${num(st.frost_c, 0)} °C`] : ["warn", "Frost guard off"]);
+  return out;
+}
+/** @param {any} s */
+const safeOk = s => s.configured && chips(s).every(c => c[0] === "ok");
+
+const m = {
+  id: "hvac", title: "HVAC", short: "HVAC", icon: "temp", every: 5000, background: 30000,
+  async load() {
+    m.state.data = await D.api("hvac", "/api/status");
+    if (D.visibleIs("hvac") && view === "hvac" && (histSpan !== span || Date.now() - histT > 30000)) {
+      try { hist = await D.api("hvac", `/api/history?range=${span}`); histT = Date.now(); histSpan = span; } catch (e) {}
+    }
+  },
+  badge() {
+    const s = m.state.data; if (!s) return null;
+    if (!s.configured) return "warn";
+    const d = s.decision || {};
+    return ["stale", "max_temp", "max_on"].includes(d.safety) || s.switch.error ? "bad" : null;
+  },
+  enter() { view = "hvac"; },
+  tile() {
+    const s = m.state.data; if (!s) return `<div class="line">${esc(m.state.err.message)}</div>`;
+    return `<div class="htile">${thermo(s, 78)}<div><div class="u-fs-22 big">${tempText(s)}</div><div class="line">${esc(sub(s))}</div>
+        <div class="line ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch unknown" : heating(s) ? "Heating" : "Heater off"}</div></div></div>
+      ${modeButtons(s, "intile")}
+      <div class="line hsafe ${safeOk(s) ? "" : "badc"}">${icon("guard")} ${safeOk(s) ? "Safety OK" : esc((chips(s).find(c => c[0] !== "ok") || [, ""])[1])}${s.on_for_s ? ` · on ${dur(s.on_for_s)}` : ""}</div>`;
+  },
+  mount(el) {
+    el.innerHTML = `<div id="hDown"></div>
+      <div class="u-m-4-0-14 u-maxw-460 seg" id="hViews"><button type="button" data-hview="hvac">HVAC</button><button type="button" data-hview="settings">Settings</button></div>
+      <div id="hBody"></div>`;
+    el.addEventListener("click", onClick);
+    el.addEventListener("input", e => { if (/** @type {Element} */ (e.target).closest("#hSet")) { setDirty = true; validate(); } });
+    el.addEventListener("submit", e => { e.preventDefault(); const f = /** @type {HTMLFormElement} */ (e.target);
+      if (f.id === "hSet") saveSettings(); else if (f.dataset.dev) saveDevice(f.dataset.dev); });
+    el.addEventListener("toggle", e => { if (/** @type {Element} */ (e.target).id === "hLogFold") logOpen = /** @type {HTMLDetailsElement} */ (e.target).open; }, true);
+  },
+  render() {
+    $("hDown").innerHTML = m.state.err ? D.downCard(m) + '<div class="u-h-12"></div>' : "";
+    document.querySelectorAll("#hViews button").forEach(b => b.setAttribute("aria-pressed", String(/** @type {HTMLElement} */ (b).dataset.hview === view)));
+    const s = m.state.data; if (!s) { $("hBody").innerHTML = m.state.err ? "" : `<div class="empty">Loading…</div>`; return; }
+    if (view === "settings") {                       // forms: built once, never rebuilt under the user's hands
+      if (!$("hSet")) $("hBody").innerHTML = setView(s);
+      devStatus(s); return;
+    }
+    $("hBody").innerHTML = mainView(s);
+  },
+};
+
+// ------------------------------------------------------------------ HVAC view
+/** @param {any} s */
+function mainView(s) {
+  const d = s.decision || {};
+  return `<div class="grid g2l"><div class="stack">
+    <div class="card pad"><div class="hmain">${thermo(s, 140)}<div class="grow"><div class="hbig">${tempText(s)}</div>
+      <div class="muted">${esc(sub(s))}</div><div class="hstate ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch state unknown" : heating(s) ? `Heating${s.on_for_s ? ` for ${dur(s.on_for_s)}` : ""}` : "Heater off"}${d.reason ? ` · ${esc(d.reason)}` : ""}</div>
+      ${modeButtons(s, "big")}<div class="hint hmt">${s.mode === "on" && s.on_until ? `On until ${hm(s.on_until)}, then back to Auto` : `On lasts ${dur(s.settings.on_hold_s)}, then back to Auto`}</div></div></div></div>
+    <div class="card pad"><div class="hhd"><b>Day and night</b><span class="muted">now: ${esc(d.period || "–")}</span></div>${strip(s.settings)}</div>
+    <div class="card pad"><div class="hhd"><b>${span === "week" ? "Minutes on per day" : "Minutes on per hour"}</b><span class="muted">${hist && hist.range === span ? `${dur(hist.on_s)} · ${hist.switch_ons} time${hist.switch_ons === 1 ? "" : "s"}` : ""}</span></div>
+      ${bars()}<div class="seg hmt" id="hSpan">${[["today", "Today"], ["yesterday", "Yesterday"], ["week", "7 days"]].map(([k, t]) => `<button type="button" data-hspan="${k}" aria-pressed="${span === k}">${t}</button>`).join("")}</div></div>
+  </div><div class="stack">
+    <div class="card pad"><div class="hhd"><b>${icon("guard")} Safety</b>${safeOk(s) ? '<span class="badge ok">All OK</span>' : '<span class="badge bad">Check</span>'}</div>
+      <div class="hchips">${chips(s).map(([c, t]) => `<span class="chip ${c}">${esc(t)}</span>`).join("")}</div>
+      <div class="hint hmt">Anything red: the switch is held OFF and a push is sent.</div></div>
+    <details class="secfold" id="hLogFold" ${logOpen ? "open" : ""}><summary><h2 class="sec">Log<span class="r">${s.log.length} ${icon("chev", "i chev")}</span></h2></summary>
+      <div class="card"><div class="log">${logRows(s.log)}</div></div></details>
+  </div></div>`;
+}
+/** The day as a strip from 00 to 24: night (accent) and day (warm). @param {any} st */
+function strip(st) {
+  const p = (/** @type {string} */ x) => { const [h, mm] = x.split(":"); return (+h * 60 + +mm) / 14.4; }, a = p(st.day_from), b = p(st.night_from);
+  /** @type {[number, number, string][]} */
+  const seg = a < b ? [[0, a, "n"], [a, b, "d"], [b, 100, "n"]] : [[0, b, "d"], [b, a, "n"], [a, 100, "d"]];
+  return `<div class="hstrip">${seg.filter(([x, y]) => y > x).map(([x, y, k]) => `<div class="${k}" style="width:${(y - x).toFixed(2)}%">${y - x > 18
+    ? esc(k === "d" ? `Day ${num(st.day_c, 1)} · ${st.day_from}–${st.night_from}` : `Night ${num(st.night_c, 1)}`) : ""}</div>`).join("")}</div>
+    <div class="hticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>`;
+}
+function bars() {
+  if (!hist || hist.range !== span) return `<div class="hbars"></div><div class="hticks"><span>&nbsp;</span></div>`;
+  const top = Math.max(span === "week" ? 60 : 15, ...hist.minutes);
+  const label = (/** @type {number} */ i) => span === "week" ? WD[new Date((hist.start + i * hist.step) * 1000).getDay()] : "";
+  return `<div class="hbars">${hist.minutes.map((v, i) => `<div class="${v ? "on" : ""}" style="height:${Math.max(2, v / top * 100).toFixed(1)}%" title="${esc(span === "week" ? label(i) : `${String(i).padStart(2, "0")}:00`)} · ${v} min"></div>`).join("")}</div>
+    <div class="hticks">${span === "week" ? hist.minutes.map((_, i) => `<span>${label(i)}</span>`).join("") : "<span>00</span><span>06</span><span>12</span><span>18</span><span>24</span>"}</div>`;
+}
+/** @param {[number, string][]} log */
+function logRows(log) {
+  let last = "", html = "";
+  for (const [t, text] of log) {
+    const day = D.day(t * 1000);
+    if (day !== last) { last = day; html += `<div class="day">${esc(day)}</div>`; }
+    const cls = /^(Safety|Switch .*(failed|not))/.test(text) ? "bad" : /^On/.test(text) ? "warn" : "";
+    html += `<div class="${cls}"><time>${hm(t)}</time><span class="msg">${esc(text)}</span></div>`;
+  }
+  return html || `<div class="empty">Nothing logged yet</div>`;
+}
+
+// ------------------------------------------------------------------ Settings
+/** @param {string} id @param {string} title @param {string} hint @param {string} unit @param {any} v @param {number[]} lim @param {number} step */
+const numRow = (id, title, hint, unit, v, lim, step) => `<div class="row"><div class="k"><b>${title}</b>${hint ? `<small>${hint}</small>` : ""}</div>
+  <label class="numf"><input class="field" type="number" inputmode="decimal" id="hs_${id}" value="${v}" min="${lim[0]}" max="${lim[1]}" step="${step}" required><span class="u">${unit}</span></label></div>`;
+/** @param {string} id @param {string} title @param {string} v */
+const timeRow = (id, title, v) => `<div class="row"><div class="k"><b>${title}</b><small>24-hour, like 07:00</small></div>
+  <label class="numf"><input class="field" type="text" inputmode="numeric" id="hs_${id}" value="${esc(v)}" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" required><span class="u"></span></label></div>`;
+/** @param {any} s */
+function setView(s) {
+  const st = s.settings, L = s.limits, mn = (/** @type {string} */ k) => [L[k][0] / 60, L[k][1] / 60];
+  setDirty = false;
+  return `<div class="grid g2l"><div class="stack">
+    <form class="card" id="hSet" novalidate><div class="rows">
+      <div class="row"><b>Thermostat</b></div>
+      ${timeRow("day_from", "Day from", st.day_from)}${numRow("day_c", "Day temperature", "", "°C", st.day_c, L.day_c, 0.5)}
+      ${timeRow("night_from", "Night from", st.night_from)}${numRow("night_c", "Night temperature", "", "°C", st.night_c, L.night_c, 0.5)}
+      ${numRow("hysteresis_c", "Switch band", "On this much below the target, off this much above", "± °C", st.hysteresis_c, L.hysteresis_c, 0.1)}
+      ${numRow("min_off_s", "Minimum off time", "Never on again sooner after switching off", "min", st.min_off_s / 60, mn("min_off_s"), 1)}
+      ${numRow("on_hold_s", "On lasts", "The On button, then back to Auto", "min", st.on_hold_s / 60, mn("on_hold_s"), 5)}
+      <div class="row"><b>Safety</b></div>
+      ${numRow("stale_s", "Sensor older than", "No fresh reading this long: switch off", "min", st.stale_s / 60, mn("stale_s"), 1)}
+      ${numRow("max_on_s", "Maximum on time", "Then a rest", "min", st.max_on_s / 60, mn("max_on_s"), 5)}
+      ${numRow("rest_s", "Rest", "Off after the maximum on time", "min", st.rest_s / 60, mn("rest_s"), 1)}
+      ${numRow("max_c", "Never above", "", "°C", st.max_c, L.max_c, 0.5)}
+      <div class="row"><div class="k"><b>Frost guard</b><small>On below this temperature, also in Off</small></div>${D.sw("hs_frost_on", st.frost_on, 'aria-label="Frost guard on or off"')}</div>
+      ${numRow("frost_c", "Frost guard below", "", "°C", st.frost_c, L.frost_c, 0.5)}
+      <div class="row"><b>Notifications</b></div>
+      ${D.notifyRows("hn-", EV, s.notify, {test: true, max: 1})}
+      <div class="row"><span class="hint" id="hSetMsg"></span><button class="btn" id="hSave" type="submit" disabled>Save</button></div>
+    </div></form>
+  </div><div class="stack">
+    ${devForm(s, "switch", "Switch")}${devForm(s, "sensor", "Temperature sensor")}
+    <p class="hint">The device id and local key come from the Tuya IoT platform (or <code>python -m tinytuya wizard</code>). The keys are typed hidden and
+      kept on the boat PC only; this page shows their last 4 characters. Both devices are reached on the boat's network, never through the Tuya cloud.</p>
+  </div></div>`;
+}
+/** @param {any} s @param {string} n @param {string} title */
+function devForm(s, n, title) {
+  const d = s.devices[n], f = (/** @type {string} */ k, /** @type {string} */ label, /** @type {string} */ input) => `<div class="row"><div class="k"><b>${label}</b></div>${input}</div>`;
+  const txt = (/** @type {string} */ k, /** @type {string} */ v, /** @type {string} */ extra = "") => `<input class="field hdevf" type="text" id="hd_${n}_${k}" value="${esc(v)}" ${extra}>`;
+  const sel = (/** @type {string} */ k, /** @type {any[]} */ opts, /** @type {any} */ v) => `<select class="field hdevf" id="hd_${n}_${k}">${opts.map(o => `<option value="${o}" ${String(o) === String(v) ? "selected" : ""}>${o}</option>`).join("")}</select>`;
+  return `<form class="card" data-dev="${n}" novalidate><div class="rows">
+    <div class="row"><b>${title}</b><span id="hdst_${n}"></span></div>
+    ${f("ip", "IP address", txt("ip", d.ip, 'inputmode="decimal"'))}
+    ${f("id", "Device id", txt("id", d.id, 'autocomplete="off" spellcheck="false"'))}
+    ${f("key", "Local key", `<input class="field hdevf" type="password" id="hd_${n}_key" autocomplete="new-password" placeholder="${d.key ? `saved ${esc(d.key)}` : "not set"}">`)}
+    ${f("version", "Protocol", sel("version", ["3.1", "3.3", "3.4", "3.5"], d.version))}
+    ${n === "switch" ? f("switch_dp", "Switch data point", txt("switch_dp", d.switch_dp, 'inputmode="numeric"'))
+      : f("temp_dp", "Temperature data point", txt("temp_dp", d.temp_dp, 'inputmode="numeric"')) + f("temp_scale", "Temperature divided by", sel("temp_scale", [1, 10, 100], d.temp_scale))
+        + f("hum_dp", "Humidity data point", txt("hum_dp", d.hum_dp, 'inputmode="numeric"'))}
+    <div class="row"><span class="hint"></span><button class="btn" type="submit">Save ${title.toLowerCase()}</button></div>
+  </div></form>`;
+}
+/** The connection state next to each device's title (updated on every poll, the form itself is kept). @param {any} s */
+function devStatus(s) {
+  for (const n of ["switch", "sensor"]) {
+    const el = $("hdst_" + n); if (!el) continue;
+    const d = s.devices[n], r = n === "switch" ? s.switch : s.sensor;
+    el.innerHTML = !d.configured ? '<span class="badge warn">Not set up</span>' : r.error ? `<span class="badge bad" title="${esc(r.error)}">No answer</span>`
+      : r.read_at ? `<span class="badge ok">Connected · v${esc(d.version)}</span>` : '<span class="badge">Waiting</span>';
+  }
+}
+function validate() {
+  const s = m.state.data; if (!s || !$("hSet")) return false;
+  let msg = "";
+  for (const el of /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll("#hSet input.field"))) {
+    const bad = !el.checkValidity(); el.classList.toggle("invalid", bad);
+    if (bad && !msg) msg = `${el.closest(".row").querySelector("b").textContent}: ${el.type === "text" ? "a time like 07:00" : `${el.min}–${el.max}`}`;
+  }
+  $("hSetMsg").textContent = msg || (setDirty ? "Unsaved changes" : ""); $("hSetMsg").className = msg ? "hint badc" : "hint";
+  $("hSave").disabled = !setDirty || !!msg; return !msg;
+}
+async function saveSettings() {
+  if (!validate()) return;
+  const s = m.state.data, v = (/** @type {string} */ k) => /** @type {HTMLInputElement} */ ($("hs_" + k)).value;
+  /** @type {Record<string, any>} */
+  const body = {day_from: v("day_from"), night_from: v("night_from"), frost_on: /** @type {HTMLInputElement} */ ($("hs_frost_on")).checked};
+  for (const k of ["day_c", "night_c", "hysteresis_c", "max_c", "frost_c"]) body[k] = +v(k);
+  for (const k of MIN) body[k] = Math.round(+v(k) * 60);
+  body.notify = D.readNotify("hn-", EV);
+  if (s.settings.frost_on && !body.frost_on && !(await D.confirm({title: "Switch the frost guard off?",
+    text: "In Off the heater then stays off however cold it gets.", ok: "Switch off", cancel: "Keep it on", danger: true}))) return;
+  try { await D.run(m, $("hSave"), () => D.api("hvac", "/api/settings", body), "Settings saved"); $("hBody").innerHTML = ""; } catch (e) {}
+}
+/** @param {string} n */
+async function saveDevice(n) {
+  const v = (/** @type {string} */ k) => { const el = /** @type {HTMLInputElement | null} */ ($(`hd_${n}_${k}`)); return el ? el.value.trim() : undefined; };
+  /** @type {Record<string, any>} */
+  const body = {ip: v("ip"), id: v("id"), key: v("key"), version: v("version")};
+  if (n === "switch") body.switch_dp = v("switch_dp"); else { body.temp_dp = v("temp_dp"); body.temp_scale = +v("temp_scale"); body.hum_dp = v("hum_dp"); }
+  const btn = /** @type {HTMLButtonElement} */ (document.querySelector(`form[data-dev="${n}"] button[type=submit]`));
+  try { await D.run(m, btn, () => D.api("hvac", `/api/devices/${n}`, body), "Device saved"); $("hBody").innerHTML = ""; } catch (e) {}
+}
+
+// ------------------------------------------------------------------ clicks
+/** @param {Event} e */
+async function onClick(e) {
+  const t = /** @type {HTMLElement} */ (e.target), b = /** @type {HTMLElement | null} */ (t.closest("button"));
+  if (!b) return;
+  if (b.dataset.hview) { const was = view; view = b.dataset.hview; if (view === "settings" && was !== view) $("hBody").innerHTML = ""; m.render(); if (was !== view) { window.scrollTo(0, 0); D.poll(m, true); } return; }
+  if (b.dataset.hspan) { span = b.dataset.hspan; m.render(); D.poll(m, true); return; }
+  if (b.dataset.ntest) {
+    const ch = D.notifyChoice("hn-", b.dataset.ntest);
+    D.run(null, b, () => D.api("hvac", "/api/notify-test", {event: b.dataset.ntest, ...ch}), "Test sent").catch(() => {});
+  }
+}
+// The mode buttons, on the Overview tile and on the page (the tile may be shown before the page is built).
+document.addEventListener("click", e => {
+  const b = /** @type {HTMLButtonElement | null} */ (/** @type {Element} */ (e.target).closest("[data-hmode]")); if (!b) return;
+  const want = b.dataset.hmode, s = m.state.data; if (!s || s.mode === want && want !== "on") return;
+  D.run(m, b, () => D.api("hvac", "/api/mode", {mode: want}), want === "on" ? `On for ${dur(s.settings.on_hold_s)}` : `Mode ${want === "off" ? "Off" : "Auto"}`).catch(() => {});
+});
+D.register(m);

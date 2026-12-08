@@ -31,7 +31,7 @@ NAME = re.compile(r"drifter-backup-\d{8}-\d{6}")
 DEFAULTS = {"dest": r"C:\DrifterBackups", "daily": True, "at": "03:00", "keep": 30}
 KEEP = (1, 365)
 WHAT = ("all", "keys", "maintenance")
-RESTART = ("anchor", "guard", "washer", "enginelog")   # modules that read these files only at start
+RESTART = ("anchor", "guard", "washer", "enginelog", "hvac")   # modules that read these files only at start
 
 
 def config() -> dict:
