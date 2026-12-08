@@ -65,6 +65,8 @@
   reached (kept in the history)
 - Energy: Float protection's Bulk resume also accepts Absorption (a charger whose battery is already high skips Bulk);
   only a charger that stays in Float is a failure
+- HVAC module: Tuya heater switch run by a Tuya temperature sensor, day/night schedule, Off/Auto/On, safety first
+  (mockup 4)
 
 ## 1.4
 
