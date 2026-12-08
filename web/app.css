@@ -2,6 +2,7 @@
    Themes: light, dark, night (dim red on black, keeps night vision) and auto (follows the device: light or dark).
    Colours only come from the tokens below; modules never hard-code a colour. */
 :root{
+  --dial-face:#22282e;--dial-rim:#c9d1d9;--dial-fg:#f1f4f7;--dial-dim:#7d8792;--dial-heat:#f0a63a;--dial-stop:#ef5b5b;
   --bg:#eef2f6;--bg2:#e4e9ef;--card:#fff;--card2:#f6f8fa;--fg:#121820;--muted:#5f6b78;--faint:#8b96a2;--line:#dde3e9;
   --accent:#0b62c4;--onaccent:#fff;--accentbg:#e2edfb;
   --trk:#d1009a;--ok:#1b8a4b;--okbg:#e2f4e9;--warn:#b26a00;--warnbg:#fdf0da;--bad:#c62828;--badbg:#fbe3e3;--off:#a3acb6;
@@ -14,6 +15,7 @@
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme]){
+  --dial-face:#07090b;--dial-rim:#2b343d;--dial-fg:#e7ecf0;--dial-dim:#5d6873;--dial-heat:#f0a63a;--dial-stop:#ef5b5b;
   --bg:#0c1014;--bg2:#12171c;--card:#161c22;--card2:#1c232a;--fg:#e7ecf0;--muted:#8f9aa5;--faint:#66717c;--line:#262e36;
   --accent:#4f9cf0;--onaccent:#0c1014;--accentbg:#132538;
   --trk:#ff3bd4;--ok:#47c07a;--okbg:#122a1c;--warn:#f0a63a;--warnbg:#30230e;--bad:#ef5b5b;--badbg:#361616;--off:#4f5962;
@@ -25,6 +27,7 @@
   color-scheme:dark;
 }}
 :root[data-theme="dark"]{
+  --dial-face:#07090b;--dial-rim:#2b343d;--dial-fg:#e7ecf0;--dial-dim:#5d6873;--dial-heat:#f0a63a;--dial-stop:#ef5b5b;
   --bg:#0c1014;--bg2:#12171c;--card:#161c22;--card2:#1c232a;--fg:#e7ecf0;--muted:#8f9aa5;--faint:#66717c;--line:#262e36;
   --accent:#4f9cf0;--onaccent:#0c1014;--accentbg:#132538;
   --trk:#ff3bd4;--ok:#47c07a;--okbg:#122a1c;--warn:#f0a63a;--warnbg:#30230e;--bad:#ef5b5b;--badbg:#361616;--off:#4f5962;
@@ -37,6 +40,7 @@
 }
 /* Night: red on black only, dim. States differ by brightness and weight, not hue. */
 :root[data-theme="night"]{
+  --dial-face:#000;--dial-rim:#240704;--dial-fg:#c22a1f;--dial-dim:#3a0c08;--dial-heat:#d8352a;--dial-stop:#ff4a3a;
   --bg:#000;--bg2:#050000;--card:#0a0000;--card2:#100100;--fg:#c22a1f;--muted:#7a1d15;--faint:#4e120c;--line:#240704;
   --accent:#8a1d13;--onaccent:#ff8a7a;--accentbg:#1a0301;
   --trk:#ff4a3a;--ok:#a8241b;--okbg:#120100;--warn:#d8352a;--warnbg:#1c0302;--bad:#ff4a3a;--badbg:#2e0603;--off:#3a0c08;
@@ -648,17 +652,15 @@ details.repfold{margin:4px 16px 12px}details.repfold .mdreport{padding:0 0 4px} 
 .fsvg .avg{stroke:var(--muted);stroke-dasharray:4 4}
 .flegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted);margin-top:4px}.flegend i{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .flegend i.fbar{background:var(--warn)}.flegend i.useline{height:3px;background:var(--accent);vertical-align:3px}.flegend i.avg{height:0;border-top:2px dashed var(--muted);vertical-align:3px}
-/* HVAC (web/hvac.js, mockup 4 of 2026-12-08): a round dial (Nest-style, 2026-12-08), big Off/Auto/On, the day/night strip, minutes on as columns, safety chips */
-.dial{display:block;flex:none;color:var(--fg)}.dial .rim{fill:none;stroke:var(--line);stroke-width:3}.dial .face{fill:var(--card2)}
-.dial .k{stroke:currentColor;stroke-width:1.6;opacity:.28;stroke-linecap:round}.dial .k.lit{opacity:1;stroke-width:2}
-.dial .cur{stroke:currentColor;stroke-width:3;stroke-linecap:round;opacity:.75}.dial .tgt{stroke:currentColor;stroke-width:5;stroke-linecap:round}
-.dial text{fill:currentColor;text-anchor:middle;font-variant-numeric:tabular-nums}.dial .big{font-size:58px;font-weight:300;letter-spacing:-.03em}
-.dial .top{font-size:12px;font-weight:700;letter-spacing:.08em;opacity:.85}.dial .sub{font-size:10px;font-weight:700;letter-spacing:.06em;opacity:.75}
-.dial .now{font-size:11px;font-weight:700;dominant-baseline:middle;opacity:.9}
-.dial.heat{color:var(--onaccent)}.dial.heat .face{fill:var(--warn)}.dial.heat .rim{stroke:var(--warn);opacity:.45}
-.dial.stop{color:var(--onaccent)}.dial.stop .face{fill:var(--bad)}.dial.stop .rim{stroke:var(--bad);opacity:.45}
-.dial.off,.dial.none{color:var(--muted)}
-:root[data-theme="night"] .dial.heat,:root[data-theme="night"] .dial.stop{color:var(--warn)}:root[data-theme="night"] .dial.heat .face,:root[data-theme="night"] .dial.stop .face{fill:var(--warnbg)}   /* night: no bright disc */
+/* HVAC (web/hvac.js, mockup 4 of 2026-12-08): a round dial (mockup 2 of 2026-12-08: dark face, lit ticks), big Off/Auto/On, the day/night strip, minutes on as columns, safety chips */
+.dial{display:block;flex:none;color:var(--dial-fg)}.dial .rim{fill:none;stroke:var(--dial-rim);stroke-width:2}.dial .face{fill:var(--dial-face)}
+.dial .k{stroke:var(--dial-dim);stroke-width:1.4;stroke-linecap:round}.dial .k.lit{stroke:var(--dial-fg);stroke-width:2.4}
+.dial .tgt{stroke:var(--dial-fg);stroke-width:4;stroke-linecap:round}
+.dial text{fill:var(--dial-fg);text-anchor:middle;font-variant-numeric:tabular-nums}.dial .big{font-size:54px;font-weight:400;letter-spacing:-.02em}
+.dial .top{font-size:12px;font-weight:600}.dial .now{font-size:12px;fill:var(--dial-dim)}
+.dial.heat .k.lit,.dial.heat .top{stroke:var(--dial-heat);fill:var(--dial-heat)}.dial.heat .top{stroke:none}
+.dial.stop .k.lit,.dial.stop .top{stroke:var(--dial-stop);fill:var(--dial-stop)}.dial.stop .top{stroke:none}
+.dial.off .big,.dial.none .big{fill:var(--dial-dim)}
 .htile{display:flex;gap:14px;align-items:center}.htile .line{margin-top:2px}
 .tile .hmode{margin-top:12px;position:relative;z-index:2}.hmode button{min-height:44px}.hmode.big button{min-height:56px;font-size:17px}
 .hmode button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}

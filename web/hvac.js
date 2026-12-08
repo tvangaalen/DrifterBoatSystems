@@ -14,13 +14,15 @@ const fresh = s => s.sensor && s.sensor.read_at != null && s.now - s.sensor.read
 /** @param {any} s */
 const heating = s => s.switch && s.switch.on === true;
 
-// ---- the dial (the user's choice of 2026-12-08, after a Nest-style round thermostat): a ring of ticks over 270° from
-// 5 to 30 °C, the ticks between the room and the target lit, the target large in the middle, the room at its own tick
-const LO = 5, HI = 30, TICKS = 91;
+// ---- the dial (mockup 2 of 2026-12-08, after a Nest-style round thermostat): a dark face with a ring of ticks over 270°
+// from 5 to 30 °C; only the ticks between the room and the target light up (orange while heating), the target is the long
+// white tick and the large number, the room temperature small under it
+const LO = 5, HI = 30, STEP = 1 / 3;
 /** @param {number} c */
 const ang = c => (135 + Math.max(0, Math.min(1, (c - LO) / (HI - LO))) * 270) * Math.PI / 180;
-/** @param {number} a @param {number} r */
-const pt = (a, r) => `${(100 + r * Math.cos(a)).toFixed(1)},${(100 + r * Math.sin(a)).toFixed(1)}`;
+/** @param {number} c @param {number} r1 @param {number} r2 @param {string} k */
+const tick = (c, r1, r2, k) => { const a = ang(c), x = Math.cos(a), y = Math.sin(a);
+  return `<line class="${k}" x1="${(100 + r1 * x).toFixed(1)}" y1="${(100 + r1 * y).toFixed(1)}" x2="${(100 + r2 * x).toFixed(1)}" y2="${(100 + r2 * y).toFixed(1)}"/>`; };
 /** @param {any} s @param {number} px */
 function dial(s, px) {
   const d = s.decision || {}, t = fresh(s) ? s.sensor.temp : null, tg = s.mode === "off" && !d.frost ? null : d.target ?? null;
@@ -28,20 +30,16 @@ function dial(s, px) {
   const cls = !s.configured || t == null ? "none" : stop ? "stop" : heating(s) ? "heat" : s.mode === "off" ? "off" : "idle";
   const lo = t != null && tg != null ? Math.min(t, tg) : null, hi = t != null && tg != null ? Math.max(t, tg) : null;
   let ticks = "";
-  for (let i = 0; i < TICKS; i++) {
-    const c = LO + (HI - LO) * i / (TICKS - 1), a = ang(c), lit = lo != null && hi != null && c >= lo && c <= hi;
-    ticks += `<line class="${lit ? "k lit" : "k"}" x1="${pt(a, lit ? 74 : 79).split(",")[0]}" y1="${pt(a, lit ? 74 : 79).split(",")[1]}" x2="${pt(a, 90).split(",")[0]}" y2="${pt(a, 90).split(",")[1]}"/>`;
+  for (let i = 0; i <= (HI - LO) / STEP + 1e-9; i++) {
+    const c = LO + i * STEP, lit = lo != null && hi != null && c >= lo - 1e-9 && c <= hi + 1e-9;
+    ticks += tick(c, lit ? 70 : 76, 88, lit ? "k lit" : "k");
   }
-  const mark = (/** @type {number} */ c, /** @type {string} */ k, /** @type {number} */ r1) => { const [x1, y1] = pt(ang(c), r1).split(","), [x2, y2] = pt(ang(c), 92).split(",");
-    return `<line class="${k}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`; };
-  const now = t == null ? "" : (() => { const [x, y] = pt(ang(t), 62).split(","); return `<text class="now" x="${x}" y="${y}">${num(t, 1)}</text>`; })();
-  const top = !s.configured ? "NOT SET UP" : t == null ? "NO READING" : stop ? "SAFETY STOP" : d.frost ? "FROST GUARD" : heating(s) ? "HEATING" : s.mode === "off" ? "OFF" : "SET TO";
-  const big = tg == null ? (t == null ? "–" : "Off") : num(tg, 1);
-  return `<svg class="dial ${cls}" viewBox="0 0 200 200" style="width:${px}px;height:${px}px" role="img" aria-label="${esc(`${top.toLowerCase()}${tg != null ? ` ${num(tg, 1)} °C` : ""}${t != null ? `, now ${num(t, 1)} °C` : ""}`)}">
-    <circle class="rim" cx="100" cy="100" r="98"/><circle class="face" cx="100" cy="100" r="94"/>${ticks}
-    ${t != null ? mark(t, "cur", 70) : ""}${tg != null ? mark(tg, "tgt", 66) : ""}${now}
-    <text class="top" x="100" y="70">${top}</text><text class="big" x="100" y="${big.length > 3 ? 122 : 124}">${big}</text>
-    ${s.mode === "on" && s.on_until && px > 120 ? `<text class="sub" x="100" y="148">ON UNTIL ${hm(s.on_until)}</text>` : ""}</svg>`;
+  const top = !s.configured ? "not set up" : t == null ? "no reading" : stop ? "safety stop" : d.frost ? "frost guard" : heating(s) ? "heating" : s.mode === "off" ? "off" : "set to";
+  const big = tg == null ? "–" : Number.isInteger(tg) ? String(tg) : num(tg, 1);
+  return `<svg class="dial ${cls}" viewBox="0 0 200 200" style="width:${px}px;height:${px}px" role="img" aria-label="${esc(`${top}${tg != null ? ` ${num(tg, 1)} °C` : ""}${t != null ? `, now ${num(t, 1)} °C` : ""}`)}">
+    <circle class="face" cx="100" cy="100" r="96"/><circle class="rim" cx="100" cy="100" r="97"/>${ticks}${tg != null ? tick(tg, 64, 90, "tgt") : ""}
+    <text class="top" x="100" y="78">${top}</text><text class="big" x="100" y="${big.length > 2 ? 124 : 128}"${big.length > 2 ? ' style="font-size:44px"' : ""}>${big}</text>
+    <text class="now" x="100" y="152">${t != null ? `now ${num(t, 1)}°` : ""}</text></svg>`;
 }
 /** @param {any} s */
 const tempText = s => fresh(s) ? `${num(s.sensor.temp, 1)} °C` : "– °C";
