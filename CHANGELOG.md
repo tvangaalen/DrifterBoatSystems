@@ -71,6 +71,8 @@
   target large in the middle; orange while heating, dimmed in Night
 - HVAC: the dial as mockup 2: a dark face where only the ticks between room and target light up (orange while heating),
   the target as the long tick and the large number
+- HVAC: setting Shore power only: the heater only runs while the energy module reports shore power, never on the
+  inverter (frost guard and mode On included); switching it off asks first
 
 ## 1.4
 

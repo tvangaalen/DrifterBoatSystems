@@ -8,6 +8,7 @@ The API behind the **HVAC** module of the Drifter app, version `1.0.0`: a thermo
 |---|---|
 | `hvac/thermostat.py` | the decision, in safety order: stale reading, too warm, rest, maximum on time, frost guard, mode, Auto's switch band, minimum off time |
 | `hvac/controller.py` | the loop (every 10 s): reads the sensor and the switch, switches and reads back, pushes once per episode |
+| `hvac/shore.py` | shore power from the energy module (read-only `GET /api/energy`, 127.0.0.1) for *Shore power only* |
 | `hvac/tuya.py` | the devices over Tuya's local protocol (tinytuya, LAN only, never the Tuya cloud) |
 | `hvac/store.py` | settings, devices, notifications, state and 8 days of history in `<DRIFTER_DATA>\hvac` |
 | `hvac/api.py` | `GET /api/status`, `GET /api/history?range=today|yesterday|week`, `POST /api/mode`, `/api/settings`, `/api/devices/<switch or sensor>`, `/api/notify-test` |

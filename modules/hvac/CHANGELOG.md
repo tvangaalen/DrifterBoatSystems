@@ -1,5 +1,11 @@
 # Changelog
 
+### Unreleased
+
+- *Shore power only* (off by default): the heater only runs while the energy module reports shore power, never on
+  the inverter; no shore power or unknown holds it off, the frost guard and mode On included. Switching it off asks first.
+- The thermostat is drawn as a round dial (mockup 2): a dark face where only the ticks between room and target light up.
+
 ### 1.0.0 (2026-12-08)
 
 - First version (mockup 4): the thermostat with a day/night schedule, Off/Auto/On (On for a set time, then Auto), the
