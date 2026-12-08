@@ -36,13 +36,14 @@ log = logging.getLogger("drifter")
 ROUTES = {
     "power": [  # MasterVolt YMS
         ("GET", r"/api/(energy|settings|bms|balancers|bluetooth-coordinator|bluetooth-events|history)"),
-        ("GET", r"/api/history/(chart-data|contributions|status|alarms)"),
-        ("GET", r"/api/(reports/battery-health|version|notifications|shore-auto|masterbus-devices)"),
+        ("GET", r"/api/history/(chart-data|contributions|status|alarms|float-events)"),
+        ("GET", r"/api/(reports/battery-health|version|notifications|shore-auto|masterbus-devices|mode-settings)"),
         ("POST", r"/api/reports/battery-health"),      # runs in a separate low-priority process on the server
         ("POST", r"/api/settings"),
         ("POST", r"/api/notifications"),               # the Float protection notification switch
         ("POST", r"/api/notifications/test"),          # a test of one notification
         ("POST", r"/api/shore-auto"),                  # the mode switched on by itself at shore power (on/off, which mode)
+        ("POST", r"/api/mode-settings"),               # Generator mode's AC limit (outside the pinned settings table)
         ("POST", r"/api/(bms|balancers)/refresh"),
         ("POST", r"/api/bms/[123]/(refresh|charge|discharge)"),
         ("POST", r"/api/balancers/[123]/refresh"),

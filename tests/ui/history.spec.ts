@@ -1,5 +1,5 @@
 // History charts: tapping a legend item shows only that series in that chart; tapping it again shows them all.
-import { test, expect, setUp, open } from "./support";
+import { test, expect, setUp, open, type Posted } from "./support";
 import fs from "fs";
 import path from "path";
 
@@ -195,6 +195,42 @@ test("History: Cell voltages shows per battery a band from the lowest to the hig
   await expect(page.locator("#eHStatFold")).not.toHaveAttribute("open");     // folded by default
   await page.locator("#eHStatFold summary").click();
   await expect(page.locator("#eHStat")).toContainText("Records");
+  expect(errors).toEqual([]);
+});
+
+test("Cell voltages: a tap on a battery shows it alone in the card; the Float limit is a line, its moments are marked; the spread is in the tip", async ({ page }) => {
+  const errors = await setUp(page, { theme: "dark" });
+  await open(page, "#power", "#eViews [data-view=history]");
+  await expect(page.locator("#eChCell2")).toBeVisible();
+  const opt = (b: number) => page.evaluate(b => (document.getElementById(`eChCell${b}`) as any)._map.opt, b);
+  const o2 = await opt(2);
+  expect(o2.hline).toEqual({ v: 3.55, label: "Float 3.55 V" });                     // the Float limit set
+  expect(o2.fixed[1]).toBeGreaterThanOrEqual(3.55);                                  // always inside the scale
+  expect(o2.marks.length).toBe(1); expect(o2.marks[0].text).toBe("Float limit reached: cell 3.552 V");   // on Battery 2's chart only
+  expect((await opt(1)).marks.length).toBe(0);
+  await page.locator("[data-cellsolo=eChCell2]").click();
+  await expect(page.locator("#eChCell1Sub")).toBeHidden(); await expect(page.locator("#eChCell3Sub")).toBeHidden();
+  await expect(page.locator("[data-cellsolo=eChCell2]")).toHaveAttribute("aria-pressed", "true");
+  expect(await page.locator("#eChCell2").evaluate(c => c.clientHeight)).toBe(190);  // the whole card for one battery
+  const box = (await page.locator("#eChCell2").boundingBox())!;
+  const x = box.x + box.width * .5; await page.mouse.move(x, box.y + box.height / 2);
+  await expect(page.locator("#eChCell2").locator("xpath=..").locator(".charttip")).toContainText(/Spread \d+ mV/);
+  await page.locator("[data-cellsolo=eChCell2]").click();
+  await expect(page.locator("#eChCell1Sub")).toBeVisible();
+  expect(await page.locator("#eChCell1").evaluate(c => c.clientHeight)).toBe(120);
+  await expect(page.locator("#eCharts h3", { hasText: /^DC sources$/ })).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test("Settings: Generator mode has its own AC input limit (8 A), saved apart from the settings table", async ({ page }) => {
+  const posts: Posted[] = [];
+  const errors = await setUp(page, { theme: "dark", posts });
+  await open(page, "#power", "#eViews [data-view=settings]");
+  await expect(page.locator("#es-generator_ac_limit")).toHaveValue("8");
+  await page.locator("#es-generator_ac_limit").fill("16"); await expect(page.locator("#eSetSave")).toBeDisabled();
+  await page.locator("#es-generator_ac_limit").fill("6"); await page.locator("#eSetSave").click();
+  await expect.poll(() => posts.find(p => p.url.endsWith("/api/mode-settings"))?.body).toEqual({ generator_ac_limit: 6 });
+  expect(Object.keys(posts.find(p => p.url.endsWith("/api/settings"))!.body as object)).not.toContain("generator_ac_limit");
   expect(errors).toEqual([]);
 });
 

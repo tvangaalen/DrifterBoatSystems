@@ -77,6 +77,15 @@ class HistoryStore:
         with self.lock, self._connect() as db:
             return db.execute("SELECT COUNT(*) FROM measurements").fetchone()[0]
 
+    def events(self, source: str, start: str, end: str) -> list[dict]:
+        """The rows of a source with few rows (e.g. "float") between start and end, in time order (the source index first)."""
+        with self.lock, self._connect() as db:
+            rows = db.execute(
+                "SELECT captured_at,device,payload FROM measurements WHERE source=? AND captured_at>=? AND captured_at<=? ORDER BY id",
+                (source, start, end),
+            ).fetchall()
+        return [{"captured_at": row[0], "device": row[1], **json.loads(row[2])} for row in rows]
+
     def rows_after(self, source: str, after_id: int) -> tuple[tuple[int | None, int | None], list[tuple]]:
         """((first id, last id) of the source, rows with id > after_id as (id, captured_at, device, payload)), in id order."""
         with self.lock, self._connect() as db:

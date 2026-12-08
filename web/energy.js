@@ -7,7 +7,7 @@ const D = Drifter, {$, esc, num, W, icon, hms, ago} = D;
 const MODES = {   // what each mode does, as applied by the server (masterbus_service.set_operating_mode)
   motor: ["Inverter OFF", "Engine ECU ON", "Solar ON", "Charger Start ON", "Charger Bowthruster ON", "Alternator ON", "Charger House OFF"],
   anchor: ["Inverter OFF", "Charger House OFF", "Alternator OFF", "Solar ON", "Charger Start OFF", "Charger Bowthruster OFF"],
-  generator: ["Inverter OFF", "Charger House ON", "Alternator OFF", "Solar ON", "Charger Start OFF", "Charger Bowthruster OFF"],
+  generator: ["Inverter OFF", "AC limit = generator limit", "Charger House ON", "Alternator OFF", "Solar ON", "Charger Start OFF", "Charger Bowthruster OFF"],
   marina: ["Inverter ON", "AC IN support ON", "AC limit = default", "Alternator OFF", "Solar ON", "Charger Start ON", "Charger Bowthruster ON", "Charger House ON"],
   sail: ["Inverter OFF", "Charger House OFF", "Alternator OFF", "Solar ON", "Charger Start OFF", "Charger Bowthruster OFF", "Engine ECU ON"],
 };
@@ -29,11 +29,12 @@ const NOTIF_EV = {float: ["Chargers switched to float", "When Float protection s
   devices: ["MasterBus device silent / back", "When a MasterBus device (e.g. the Alpha Pro) gives no answer for 5 min, and when it answers again"],
   battery: ["House battery low / switched off", "When a battery's BMS warns of a low cell (each level once), and when it switches the battery off itself"]};
 let mbDev = null;     // per MasterBus device whether it answers (/api/masterbus-devices)
-let shoreAuto = null, notif = null, alarmData = null, view = "batt", bms = null, bal = null, settings = null, setDirty = false, notifDirty = false, limitDraft = null, coord = null, bleEv = null, hstat = null, report = null, reportT = null, hours = 24, chart = null, contrib = null, chartT = 0, chartFor = null;
+let floatEv = null, modeSet = null, shoreAuto = null, notif = null, alarmData = null, view = "batt", bms = null, bal = null, settings = null, setDirty = false, notifDirty = false, limitDraft = null, coord = null, bleEv = null, hstat = null, report = null, reportT = null, hours = 24, chart = null, contrib = null, chartT = 0, chartFor = null;
 const busy = new Set();
 const zoom = [0, 1000];     // History: the part of the period shown, in thousandths (two-handled slider; all charts and the totals)
 let zoomRaf = 0, contribT = 0, contribFor = "";     // contribFor: the zoomed part the totals are for ("" = the whole period)
 const zoomed = () => zoom[0] > 0 || zoom[1] < 1000;
+let cellSolo = null;     // History, Cell voltages: the one battery shown in the whole card (null: all three)
 const solo = {};     // History: per chart the one series a legend tap shows on its own (absent: all of them)
 const on = v => v != null && +v >= .5;
 const flowW = v => v == null || !isFinite(+v) ? "–" : Math.round(+v) > 0 ? "+" + W(+v) : outW(-v);   // into a battery +, out of it −
@@ -54,11 +55,12 @@ const m = {
         const end = new Date(), start = new Date(+end - hours * 3600e3);
         jobs.push(D.api("power", `/api/history/chart-data?hours=${hours}`, undefined, {timeout: 45000}).then(d => chart = d).catch(e => D.toast(e.message, true)),
                   ...(zoomed() ? [] : [D.api("power", `/api/history/contributions?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`, undefined, {timeout: 45000}).then(d => { contrib = d; contribFor = ""; }).catch(() => {})]),
-                  D.api("power", `/api/history/alarms?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`, undefined, {timeout: 45000}).then(d => alarmData = d).catch(() => {}));
+                  D.api("power", `/api/history/alarms?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`, undefined, {timeout: 45000}).then(d => alarmData = d).catch(() => {}),
+                  D.api("power", `/api/history/float-events?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`, undefined, {timeout: 45000}).then(d => floatEv = d).catch(() => {}));
       }
     }
     if (D.visibleIs("power") && view === "settings" && !setDirty) jobs.push(D.api("power", "/api/settings").then(d => settings = d).catch(() => {}),
-      D.api("power", "/api/notifications").then(d => notif = d).catch(() => {}), D.api("power", "/api/shore-auto").then(d => shoreAuto = d).catch(() => {}));
+      D.api("power", "/api/notifications").then(d => notif = d).catch(() => {}), D.api("power", "/api/shore-auto").then(d => shoreAuto = d).catch(() => {}), D.api("power", "/api/mode-settings").then(d => modeSet = d).catch(() => {}));
     if (D.visibleIs("power") && view === "settings") jobs.push(D.api("power", "/api/history/status").then(d => hstat = d).catch(() => {}));
     await Promise.all(jobs);
   },
@@ -389,6 +391,9 @@ const LOAD_META = [["inverter", "Inverter", "#a78bfa"], ["charger_start", "Charg
 const BAT_META = [["total", "Total", "#11c5c8"], ["BATTERY 1", "Battery 1", "#f4a631"], ["BATTERY 2", "Battery 2", "#65d92f"], ["BATTERY 3", "Battery 3", "#ff6262"]];
 const RANGES = [[6, "6 h"], [24, "24 h"], [72, "3 d"], [168, "7 d"], [744, "31 d"]];
 const night = () => document.documentElement.dataset.theme === "night";
+/** Generator mode's AC input limit: a settings row of its own (not in the server's pinned settings table; /api/mode-settings) */
+/** @type {[string, string, string, number?, number?, number?, string?]} */
+const GEN_LIMIT = ["generator_ac_limit", "Generator AC input limit", "Used by Generator mode", 3, 15, 1, "A"];
 const CELL_DASH = [[], [6, 3], [2, 3], [8, 3, 2, 3]];     // Cell voltages: a line pattern per cell (the colour is the battery's)
 const colorOf = (c, i) => night() ? `rgba(210,50,35,${[1, .75, .5, .35, .22, .14][i % 6]})` : c;   // night: shades of red only
 function seriesFrom(c) {
@@ -550,6 +555,13 @@ function drawChart(canvas, opt) {
     opt = {...opt, gaps: gaps.sort((a, b) => a[0] - b[0]).reduce((out, gp) => { const z = out[out.length - 1];     // merged
       if (z && gp[0] <= z[1]) z[1] = Math.max(z[1], gp[1]); else out.push([...gp]); return out; }, [])};
   }
+  if (opt.hline || (opt.marks || []).length) {     // Cell voltages: the Float limit set (dashed) and the moments it was reached
+    const warn = night() ? colorOf("", 0) : css("--warn") || "#f4a631"; g.strokeStyle = g.fillStyle = warn; g.lineWidth = 1.2; g.setLineDash([5, 4]);
+    if (opt.hline) { const y = Y(opt.hline.v); g.beginPath(); g.moveTo(L, y); g.lineTo(R, y); g.stroke(); g.textAlign = "left"; g.fillText(opt.hline.label, L + 4, y - 4); }
+    for (const mk of opt.marks || []) { if (mk.t < opt.t0 || mk.t > opt.t1) continue; const x = X(mk.t);
+      g.beginPath(); g.moveTo(x, T); g.lineTo(x, B); g.stroke(); g.textAlign = x > R - 40 ? "right" : "left"; g.fillText(mk.label, x + (x > R - 40 ? -4 : 4), T + 12); }
+    g.setLineDash([]);
+  }
   // where there was no data at all: the bridge dimmed, and "no data" when there is room
   g.fillStyle = css("--card") || "#000"; g.globalAlpha = .55;
   for (const [a, b] of opt.gaps || []) g.fillRect(X(a), T, X(b) - X(a), B - T);
@@ -566,7 +578,10 @@ function crosshair(canvas, tip, ev) {      // the values at the touched time
   const rows = mp.opt.series.map((s, k) => { const p = s.pts.length ? near(s.pts) : null;
     return `<span><i style="background:${colorOf(s.color, k)}"></i>${esc(s.label)} <b>${p && p.v != null ? num(p.v, mp.opt.tipDec ?? (Math.abs(p.v) < 20 ? 1 : 0)) : "–"}</b></span>`; }).join("");
   const none = (mp.opt.gaps || []).some(([a, b]) => t >= a && t <= b);     // a bridged stretch: its values are not measured
-  tip.innerHTML = `<b>${D.dayTime(t)}</b> ${mp.opt.tip || mp.opt.unit ? `<small>${esc(mp.opt.tip || mp.opt.unit)}</small>` : ""}${none ? ` <small>· no data, line drawn through</small>` : ""}<div class="tiprows">${rows}</div>`;
+  const bp = mp.opt.band && mp.opt.band.pts.length ? near(mp.opt.band.pts) : null;     // Cell voltages: the spread, highest − lowest cell
+  const tol = (mp.opt.t1 - mp.opt.t0) / 60, mk = (mp.opt.marks || []).find(x => Math.abs(x.t - t) <= tol);
+  const extra = (bp ? `<span>Spread <b>${Math.round((bp.hi - bp.lo) * 1000)} mV</b></span>` : "") + (mk ? `<span>${esc(mk.text)} <b>${D.hm(mk.t)}</b></span>` : "");
+  tip.innerHTML = `<b>${D.dayTime(t)}</b> ${mp.opt.tip || mp.opt.unit ? `<small>${esc(mp.opt.tip || mp.opt.unit)}</small>` : ""}${none ? ` <small>· no data, line drawn through</small>` : ""}<div class="tiprows">${rows}${extra}</div>`;
   tip.hidden = false; tip.style.left = Math.min(r.width - tip.offsetWidth - 4, Math.max(4, x - tip.offsetWidth / 2)) + "px";
   const cur = canvas.parentElement.querySelector(".cross"); cur.style.left = x + "px"; cur.hidden = false;
 }
@@ -626,17 +641,23 @@ function renderCharts() {
   const cellPts = k => (S.byBat[k] || []).filter(p => Array.isArray(p.cells) && p.cells.length);
   let cLo = Infinity, cHi = -Infinity;
   for (const [k] of BAT_META.slice(1)) for (const p of cellPts(k)) if (p.t >= t0 && p.t <= t1) for (const c of p.cells) { cLo = Math.min(cLo, c); cHi = Math.max(cHi, c); }
+  const trig = ((m.state.data || {}).high_soc_float_policy || {}).cell_trigger_mv;     // the Float limit set: a dashed line in each chart
+  if (trig > 0) { cLo = Math.min(cLo, trig); cHi = Math.max(cHi, trig); }
   const cellRange = isFinite(cLo) ? [Math.floor((cLo - 20) / 50) * .05, Math.ceil((cHi + 20) / 50) * .05] : [3.0, 3.5];
+  // the moments the Float limit was reached (Float started; kept on the server), on the chart of the battery whose cell did it
+  const floatMarks = k => ((floatEv || {}).events || []).filter(e => !e.device || e.device === k)
+    .map(e => ({t: Date.parse(e.captured_at), label: "Float", text: `Float limit reached${e.cell_mv ? `: cell ${(e.cell_mv / 1000).toFixed(3)} V` : ""}`}));
   const cellSpan = cellRange[1] - cellRange[0], cellStep = cellSpan <= .25 + 1e-9 ? .05 : cellSpan <= .5 + 1e-9 ? .1 : .2;
   /** @type {[string, string, string, any][]} */
   const defs = [
     ["eChSoc", "State of charge", "%", {columns: true, fixed: [0, 100], series: [{label: "Total", color: BAT_META[0][2], width: 2.6, line: true, pts: S.tot},
       ...BAT_META.slice(1).map(([k, l, c]) => ({label: l, color: c, part: 1 / 3, pts: (S.byBat[k] || []).map(p => ({t: p.t, v: p.rem != null ? p.rem / S.perAh * 100 : null}))}))]}],
-    ["eChSrc", "Sources", "W · A", {columns: true, step: 250, right: {unit: "A", per: houseV(), step: 25}, series: SRC_META.map(([k, l, c], i) => ({label: l, color: c, pts: S.dash.map(r => ({t: r.t, v: r.sp[i]}))}))}],
+    ["eChSrc", "DC sources", "W · A", {columns: true, step: 250, right: {unit: "A", per: houseV(), step: 25}, series: SRC_META.map(([k, l, c], i) => ({label: l, color: c, pts: S.dash.map(r => ({t: r.t, v: r.sp[i]}))}))}],
     ["eChLoad", "DC consumers", "W · A", {columns: true, step: 100, right: {unit: "A", per: houseV(), step: 5}, series: LOAD_META.map(([k, l, c], i) => ({label: l, color: c, pts: S.dash.map(r => ({t: r.t, v: r.lp[i]}))}))}],
     ["eChCur", "Battery current", "W · A", {columns: true, zero: true, tip: "A", left: {mul: houseV(), step: 200}, right: {unit: "A", per: 1, step: 20}, series: BAT_META.slice(1).map(([k, l, c]) => ({label: l, color: c, pts: (S.byBat[k] || []).map(p => ({t: p.t, v: p.cur}))}))}],
     ["eChSpread", "Cell spread", "mV", {series: BAT_META.slice(1).map(([k, l, c]) => ({label: l, color: c, pts: (S.byBat[k] || []).map(p => ({t: p.t, v: p.spread}))}))}],
-    ...BAT_META.slice(1).map(([k, l, c], b) => /** @type {[string, string, string, any]} */ ([`eChCell${b + 1}`, l, "V", {card: "Cell voltages", fixed: cellRange, tickStep: cellStep, dec: 2, tipDec: 3,
+    ...BAT_META.slice(1).map(([k, l, c], b) => /** @type {[string, string, string, any]} */ ([`eChCell${b + 1}`, l, "V", {card: "Cell voltages", cell: k, fixed: cellRange, tickStep: cellStep, dec: 2, tipDec: 3,
+      hline: trig > 0 ? {v: trig / 1000, label: `Float ${(trig / 1000).toFixed(2)} V`} : null, marks: floatMarks(k),
       band: {color: c, pts: cellPts(k).map(p => ({t: p.t, lo: Math.min(...p.cells) / 1000, hi: Math.max(...p.cells) / 1000}))},
       series: CELL_DASH.map((dash, i) => ({label: `Cell ${i + 1}`, color: c, width: 1.3, dash, pts: cellPts(k).map(p => ({t: p.t, v: p.cells[i] != null ? p.cells[i] / 1000 : null}))}))}])),
   ];
@@ -649,7 +670,7 @@ function renderCharts() {
       ${wrap(id)}<div class="legend" id="${id}Leg"></div></div>`;   // the legend under the chart
       const first = !prev || prev[3].card !== o.card, last = !next || next[3].card !== o.card;
       return `${first ? `<div class="card chartcard"><div class="hd"><h3>${o.card}</h3><span class="muted">${unit}</span></div>` : ""}
-      <div class="subhd"><b>${title}</b><span class="muted num" id="${id}Now"></span></div>${wrap(id, true)}<div class="legend" id="${id}Leg"${last ? "" : " hidden"}></div>${last ? "</div>" : ""}`; }).join("")
+      <div class="cellsub" id="${id}Sub"><button type="button" class="subhd" data-cellsolo="${id}" title="Show only ${title}"><b>${title}</b><span class="muted num" id="${id}Now"></span></button>${wrap(id, true)}</div><div class="legend" id="${id}Leg"${last ? "" : " hidden"}></div>${last ? "</div>" : ""}`; }).join("")
       + `<div class="card chartcard"><div class="hd"><h3>Alarms</h3><span class="muted">per battery</span></div><div class="alarmbody" id="eAlarmBody"></div></div>`;
     for (const [id] of defs) { const cv = $(id), tip = cv.parentElement.querySelector(".charttip");
       const move = e => crosshair(cv, tip, e), leave = () => { tip.hidden = true; cv.parentElement.querySelector(".cross").hidden = true; };
@@ -661,9 +682,13 @@ function renderCharts() {
         + `<span class="cellkey"><i class="cellband"></i>lowest to highest cell</span>`;
       const lastP = o.band.pts[o.band.pts.length - 1];
       $(id + "Now").textContent = lastP ? `now ${lastP.lo.toFixed(3)}–${lastP.hi.toFixed(3)} V · spread ${Math.round((lastP.hi - lastP.lo) * 1000)} mV` : "";
-      drawChart($(id), {...o, unit, t0, t1}); continue;
+      // a tap on a battery shows it alone in the whole card, taller; a second tap all three again
+      const sub = $(id + "Sub"), on = cellSolo === id; sub.hidden = !!cellSolo && !on;
+      sub.querySelector(".chartwrap").classList.toggle("low", !on); sub.querySelector(".subhd").setAttribute("aria-pressed", String(on));
+      sub.querySelector(".subhd").title = on ? "Show all batteries" : `Show only ${sub.querySelector("b").textContent}`;
+      if (!sub.hidden) drawChart($(id), {...o, unit, t0, t1}); continue;
     }
-    const one =solo[id] && o.series.some(s => s.label === solo[id]) ? solo[id] : null;
+    const one = solo[id] && o.series.some(s => s.label === solo[id]) ? solo[id] : null;
     $(id + "Leg").innerHTML = o.series.map((s, k) => `<button type="button" data-solo="${id}" data-label="${esc(s.label)}" aria-pressed="${s.label === one}" class="${one && s.label !== one ? "off" : ""}"
       title="${s.label === one ? "Show all" : `Show only ${esc(s.label)}`}"><i style="background:${colorOf(s.color, k)}"></i>${esc(s.label)}</button>`).join("");
     // one series on its own: a battery's band is then its whole state of charge, not its share of the bank
@@ -794,10 +819,11 @@ function renderSettings() {
   const editing = !!a && box.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox";
   if (box.dataset.built && (setDirty || notifDirty || editing)) return;
   box.dataset.built = "1";
+  const numRow = (/** @type {any[]} */ [k, l, h, lo, hi, step, u], /** @type {any} */ v) => `<div class="row"><div class="k"><b>${l}</b>${h ? `<small>${h}</small>` : ""}</div><label class="numf"><input class="field" type="number" inputmode="decimal" id="es-${k}" min="${lo}" max="${hi}" step="${step}" value="${v ?? ""}" required><span class="u">${u}</span></label></div>`;
   box.innerHTML = `<form class="u-maxw-720 card" id="eSetForm" novalidate><div class="rows">
-    ${SETTINGS.map(([k, l, h, lo, hi, step, u]) => lo === undefined
-      ? `<div class="row"><div class="k"><b>${l}</b><small>${h}</small></div>${D.sw("es-" + k, settings[k])}</div>`
-      : `<div class="row"><div class="k"><b>${l}</b>${h ? `<small>${h}</small>` : ""}</div><label class="numf"><input class="field" type="number" inputmode="decimal" id="es-${k}" min="${lo}" max="${hi}" step="${step}" value="${settings[k] ?? ""}" required><span class="u">${u}</span></label></div>`).join("")}
+    ${SETTINGS.map(s => (s[3] === undefined
+      ? `<div class="row"><div class="k"><b>${s[1]}</b><small>${s[2]}</small></div>${D.sw("es-" + s[0], settings[s[0]])}</div>`
+      : numRow(s, settings[s[0]])) + (s[0] === "default_ac_limit" && modeSet ? numRow(GEN_LIMIT, modeSet.generator_ac_limit) : "")).join("")}
     <div class="row"><span class="hint" id="eSetMsg"></span><button class="btn" type="submit" id="eSetSave" disabled>Save</button></div></div></form>
     <div class="u-maxw-720 u-mt-12 card"><div class="hd"><h3>Notifications</h3>${notif && !notif.pushover_configured ? '<span class="warnc">Pushover is not set up on the boat PC</span>' : ""}</div><div class="rows">
       ${notif && notif.prefs ? `${D.notifyRows("enp-", NOTIF_EV, notif.prefs, {test: true})}
@@ -820,8 +846,8 @@ function readSettings() {
 }
 function validateSettings() {
   let msg = "";
-  for (const [k, l, , lo, hi, step] of SETTINGS) {
-    if (lo === undefined) continue; const el = $("es-" + k), v = +el.value;
+  for (const [k, l, , lo, hi, step] of [...SETTINGS, GEN_LIMIT]) {
+    if (lo === undefined) continue; const el = $("es-" + k), v = el ? +el.value : 0; if (!el) continue;
     const bad = el.value === "" || !isFinite(v) || v < lo || v > hi || (step >= 1 && !Number.isInteger(v));
     el.classList.toggle("invalid", bad); if (bad && !msg) msg = `${l}: ${lo}–${hi}`;
   }
@@ -835,7 +861,10 @@ async function saveSettings() {
   const o = readSettings();
   if (o.history_retention_days < settings.history_retention_days && !(await D.confirm({title: "Keep less history?",
     text: `History older than ${o.history_retention_days} days will be deleted. This cannot be undone.`, ok: "Delete older history", cancel: "Keep it", danger: true}))) return;
-  try { settings = await D.run(m, $("eSetSave"), () => D.api("power", "/api/settings", o), "Settings saved"); setDirty = false; $("eSet").dataset.built = ""; renderSettings(); } catch (e) {}
+  const gen = $("es-" + GEN_LIMIT[0]) ? parseInt($("es-" + GEN_LIMIT[0]).value, 10) : null;     // its own file on the server (mode_settings.py)
+  try { settings = await D.run(m, $("eSetSave"), async () => { const s = await D.api("power", "/api/settings", o);
+      if (gen != null && modeSet && gen !== modeSet.generator_ac_limit) modeSet = await D.api("power", "/api/mode-settings", {generator_ac_limit: gen});
+      return s; }, "Settings saved"); setDirty = false; $("eSet").dataset.built = ""; renderSettings(); } catch (e) {}
 }
 
 // ------------------------------------------------------------------ events
@@ -900,6 +929,7 @@ async function onClick(e) {
     return D.run(null, b, () => D.api("power", "/api/notifications/test", {event: ev, ...ch}), "Test sent: check your phone").catch(() => {});
   }
   if (b.dataset.view) { const was = view; view = b.dataset.view; m.render(); if (was !== view) window.scrollTo(0, 0); D.poll(m, true); return; }
+  if (b.dataset.cellsolo) { cellSolo = cellSolo === b.dataset.cellsolo ? null : b.dataset.cellsolo; renderCharts(); return; }     // Cell voltages: one battery in the whole card
   if (b.dataset.solo) { const id = b.dataset.solo; solo[id] = solo[id] === b.dataset.label ? null : b.dataset.label; renderCharts(); return; }
   if (b.dataset.mode) {
     const k = b.dataset.mode;

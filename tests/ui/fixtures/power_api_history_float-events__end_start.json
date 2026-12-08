@@ -1,0 +1,1 @@
+{"note": "privacy: ok - made-up data from tools/mock_upstreams.py", "status": 200, "type": "application/json", "body": "{\"events\": [{\"captured_at\": \"2026-11-02T08:28:21.247000+02:00\", \"device\": \"BATTERY 2\", \"event\": \"start\", \"cell_mv\": 3552, \"trigger_mv\": 3550.0}]}"}

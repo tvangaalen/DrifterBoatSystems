@@ -54,6 +54,24 @@ def set_shore_auto(req: ShoreAutoReq, svc: Services = Depends(services)):
         raise HTTPException(400, str(e)) from None
 
 
+class ModeSettingsReq(BaseModel):
+    generator_ac_limit: int | None = None
+
+
+@router.get("/api/mode-settings")
+def get_mode_settings(svc: Services = Depends(services)):
+    """Settings of the operating modes outside the settings table (mode_settings.py): Generator mode's AC limit."""
+    return svc.mode_settings.get()
+
+
+@router.post("/api/mode-settings")
+def set_mode_settings(req: ModeSettingsReq, svc: Services = Depends(services)):
+    try:
+        return svc.mode_settings.set(req.model_dump(exclude_none=True))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
 @router.get("/api/masterbus-devices")
 def get_masterbus_devices(svc: Services = Depends(services)):
     """Per MasterBus device whether it answers (masterbus/watch.py): {"devices": [{address, name, silent, silent_s}]}."""

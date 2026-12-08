@@ -45,6 +45,7 @@ class DeviceControls:
         self.get_settings = get_settings
         self.ac_support_enabled = None  # last value read from the CombiMaster's Btm3 `AC IN support` field
         self.active_mode = None  # last operating mode applied from the Control panel (not kept over a restart)
+        self.generator_ac_limit: Callable[[], int] = lambda: 8  # Generator mode's AC limit (runtime: mode_settings.py)
 
     # ---- what the dashboard may offer -----------------------------------------------------------------------
     def capabilities(self) -> dict:
@@ -280,9 +281,11 @@ class DeviceControls:
                 ("Charger Start OFF", start, False),
                 ("Charger Bowthruster OFF", bow, False),
             ]
-        if mode == "generator":     # Anchor, with the house charger on (AC from the generator)
+        if mode == "generator":     # Anchor, with the house charger on (AC from the generator) at the generator's AC limit
+            limit = self.generator_ac_limit()
             return [
                 ("inverter OFF", inverter, False),
+                (f"AC limit {limit} A", self.set_ac_limit, limit),
                 ("Charger House ON", charger, True),
                 ("Alternator OFF", alternator, False),
                 ("Solar ON", solar, True),

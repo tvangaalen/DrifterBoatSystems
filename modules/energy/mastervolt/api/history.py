@@ -77,6 +77,15 @@ def alarms(start: str, end: str, svc: Services = Depends(services)):
         raise HTTPException(400, detail=str(exc)) from exc
 
 
+@router.get("/float-events")
+def float_events(start: str, end: str, svc: Services = Depends(services)):
+    """The Float starts between start and end: when the float limit was reached (History's Cell voltages chart)."""
+    try:
+        return svc.history.float_events(start, end)
+    except ValueError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+
+
 @router.get("/contributions")
 def contributions(start: str, end: str, svc: Services = Depends(services)):
     try:

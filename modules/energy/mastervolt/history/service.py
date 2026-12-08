@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .chart_cache import ChartCache, bms_series, dashboard_series
 from .store import HistoryStore
-from .totals import EnergyTotals
+from .totals import EnergyTotals, parse_utc
 
 
 class HistoryService:
@@ -50,6 +50,13 @@ class HistoryService:
 
     def contributions(self, start, end) -> dict:
         return self.totals.contributions(start, end)
+
+    def float_events(self, start, end) -> dict:
+        """Every Float start between start and end (kept by runtime._record_float_start)."""
+        first, last = parse_utc(start), parse_utc(end)
+        if last <= first:
+            raise ValueError("end must be after start")
+        return {"events": self.store.events("float", first.isoformat(), last.isoformat())}
 
     def alarm_episodes(self, start, end) -> dict:
         return self.totals.alarm_episodes(start, end)

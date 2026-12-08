@@ -35,6 +35,7 @@ class Power:
                          "bms_refresh_interval": 30, "bms_popup_seconds": 5, "bms_connection_retry_seconds": 5, "balancer_refresh_interval": 60,
                          "balancer_connection_retry_seconds": 30, "history_retention_days": 31}   # the v2 settings table
         self.shore_auto = {"on": False, "mode": "generator", "modes": {"generator": "Generator", "marina": "Marina"}, "last": None}
+        self.mode_settings = {"generator_ac_limit": 8}
         self.mb_devices = {"devices": [{"address": "1B7CE1", "name": "CMR Charge house", "silent": False, "silent_s": None}, {"address": "329B8C", "name": "APR Alpha Pro MB", "silent": False, "silent_s": None}]}
         self.notif = {"float_notification": True, "shore_notification": True, "devices_notification": True, "battery_notification": True, "prefs": {"float": {"on": True, "priority": 0, "sound": ""}, "shore": {"on": True, "priority": 0, "sound": ""}, "devices": {"on": True, "priority": 0, "sound": ""}, "battery": {"on": True, "priority": 1, "sound": ""}},
                       "events": {"float": "Chargers switched to float", "shore": "Shore power ON / OFF", "devices": "MasterBus device silent / back", "battery": "House battery low / switched off"}, "pushover_configured": True, "shore_connected": False, "last_sent": None, "last_error": None}
@@ -144,7 +145,16 @@ class Power:
                 "oldest": "2026-10-01T22:40:20+00:00", "newest": datetime.now().astimezone().isoformat(), "span_days": 31.0, "retention_days": self.settings["history_retention_days"],
                 "records_per_day": 17469.3, "projected_bytes_at_retention": 1748263719}
 
+    def float_events(self, start, end):
+        """One made-up Float start, 9 hours before the end (the float limit reached by Battery 2's cell)."""
+        t = datetime.fromisoformat(end) - timedelta(hours=9)
+        return {"events": [{"captured_at": t.isoformat(), "device": "BATTERY 2", "event": "start", "cell_mv": 3552, "trigger_mv": self.settings["float_cell_trigger_mv"]}]}
+
     def post(self, path, body):
+        if path == "/api/mode-settings":
+            v = body.get("generator_ac_limit")
+            if not isinstance(v, int) or not 3 <= v <= 15: return 400, {"detail": "Generator AC limit must be a whole number from 3 to 15 A"}
+            self.mode_settings["generator_ac_limit"] = v; return 200, self.mode_settings
         if path == "/api/shore-auto":
             if body.get("mode") not in (None, "generator", "marina") or ("on" in body and not isinstance(body["on"], bool)): return 400, {"detail": "on and mode (generator or marina)"}
             self.shore_auto.update({k: v for k, v in body.items() if k in ("on", "mode")}); return 200, self.shore_auto
@@ -392,12 +402,15 @@ def make(name, obj):
                 if path == "/api/history/alarms":
                     from urllib.parse import unquote
                     return self._j(200, obj.alarms(unquote(qs["start"]).replace("Z", "+00:00"), unquote(qs["end"]).replace("Z", "+00:00")))
+                if path == "/api/history/float-events":
+                    from urllib.parse import unquote
+                    return self._j(200, obj.float_events(unquote(qs["start"]).replace("Z", "+00:00"), unquote(qs["end"]).replace("Z", "+00:00")))
                 if path == "/api/history/contributions":
                     from urllib.parse import unquote
                     return self._j(200, obj.contributions(unquote(qs["start"]).replace("Z", "+00:00"), unquote(qs["end"]).replace("Z", "+00:00")))
                 r = {"/api/energy": obj.energy, "/api/bms": obj.bms, "/api/balancers": obj.balancers, "/api/settings": lambda: obj.settings,
                      "/api/bluetooth-coordinator": obj.coordinator, "/api/bluetooth-events": obj.ble_events, "/api/history/status": obj.history_status,
-                     "/api/reports/battery-health": lambda: obj.report, "/api/notifications": lambda: obj.notif, "/api/shore-auto": lambda: obj.shore_auto, "/api/masterbus-devices": lambda: obj.mb_devices, "/api/version": lambda: {"version": "2.1.2 (mock)"}}.get(path)
+                     "/api/reports/battery-health": lambda: obj.report, "/api/notifications": lambda: obj.notif, "/api/shore-auto": lambda: obj.shore_auto, "/api/mode-settings": lambda: obj.mode_settings, "/api/masterbus-devices": lambda: obj.mb_devices, "/api/version": lambda: {"version": "2.1.2 (mock)"}}.get(path)
                 return self._j(200, r()) if r else self._j(404, {"detail": "not found"})
             if name == "anchor":
                 if path == "/api/state": return self._j(200, obj.state())

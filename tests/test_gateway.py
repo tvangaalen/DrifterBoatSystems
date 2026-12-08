@@ -75,8 +75,12 @@ class GatewayTest(unittest.TestCase):
         self.assertEqual(self.req("GET", "/api/power/api/shore-auto")[0], 200)
         self.assertEqual(self.req("GET", "/api/power/api/masterbus-devices")[0], 200)   # which MasterBus device answers
         self.assertEqual(self.post("/api/power/api/shore-auto/x", {})[0], 404)
+        self.assertEqual(self.post("/api/power/api/mode-settings", {"generator_ac_limit": 8})[0], 200)   # Generator mode's AC limit
+        self.assertEqual(self.req("GET", "/api/power/api/mode-settings")[0], 200)
+        self.assertEqual(self.post("/api/power/api/mode-settings/x", {})[0], 404)
         for path in ("/api/power/api/notifications", "/api/power/api/history/status", "/api/power/api/version",
-                     "/api/power/api/history/alarms?start=2026-10-01T00:00:00Z&end=2026-10-02T00:00:00Z"):
+                     "/api/power/api/history/alarms?start=2026-10-01T00:00:00Z&end=2026-10-02T00:00:00Z",
+                     "/api/power/api/history/float-events?start=2026-10-01T00:00:00Z&end=2026-10-02T00:00:00Z"):
             self.assertEqual(self.req("GET", path)[0], 200, path)
 
     def test_get_is_not_a_command(self):

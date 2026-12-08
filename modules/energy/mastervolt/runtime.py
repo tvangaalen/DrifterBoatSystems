@@ -27,6 +27,7 @@ from .history.recorder import HistoryRecorder
 from .history.service import HistoryService
 from .masterbus.service import POLLED_FIELDS, MasterBusService
 from .masterbus.watch import DeviceWatch
+from .mode_settings import ModeSettings
 from .notify import Notifier
 from .reports.service import BatteryHealthReports
 from .shore_auto import ShoreAuto
@@ -51,6 +52,8 @@ class Services:
         self.notifier = Notifier(paths.data, paths.runtime.parent / "anchor" / "pushover.json" if paths.runtime else None,
                                  shared=paths.runtime.parent / "pushover.json" if paths.runtime else None)
         # shore power on: the chosen mode (off by default), through the same verified path as the Control page's buttons
+        self.mode_settings = ModeSettings(paths.data)
+        self.masterbus.controls.generator_ac_limit = lambda: self.mode_settings.get()["generator_ac_limit"]
         self.shore_auto = ShoreAuto(paths.data, lambda mode: self.masterbus.controls.set_operating_mode(mode), self.notifier.shore_auto_result)
         # no battery read for 15 min: the PC's Bluetooth adapter restarted by itself (what fixed the outage of 2026-12-06)
         self.bt_recovery = BluetoothRecovery(lambda: self.bms.last_read_ok, notify=self.notifier.bluetooth_problem, busy=self.bms.control_busy)
@@ -94,6 +97,18 @@ class Services:
         """Float protection freshly latched: every battery to 100 % and the phone notification, each in its own thread."""
         self._start_soc_100()
         self.notifier.float_started()
+        threading.Thread(target=self._record_float_start, daemon=True, name="float-event").start()
+
+    def _record_float_start(self) -> None:
+        """Keep the Float start in the history (source "float"), for History's Cell voltages chart: when the float limit
+        was reached, by which battery's cell and at what trigger (the user's choice of 2026-12-08)."""
+        try:
+            details = self.house_soc_details()
+            trigger = self.masterbus.get_settings()["float_cell_trigger_mv"]
+            self.history.record("float", {"event": "start", "cell_mv": details.get("max_cell_mv"), "trigger_mv": trigger},
+                                device=details.get("max_cell_battery"))
+        except Exception as exc:
+            log.warning("Keeping the Float start in the history failed: %s", exc)
 
     def _start_soc_100(self) -> None:
         """Called once when Float protection freshly latches: the triggering cell is at the Float voltage, so the battery
