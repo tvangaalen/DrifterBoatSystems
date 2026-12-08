@@ -4,7 +4,7 @@
 
 Modules: gateway, energy, anchor, guard, washer, enginelog, hvac (default: all). Per module: /health on 127.0.0.1 (version, uptime), a
 403 without the token (the module contract), the supervisor's state and health check, the gateway's upstream state, and
-what that module needs to be useful: energy - all 3 BMS units connected, no BMS control busy, Float not latched; anchor -
+what that module needs to be useful: energy - all 3 BMS units connected, no BMS control busy, and whether Float is latched (INFO, not a failure: normal protection); anchor -
 Orca Core connected, network GPS (NMEA) listening, Pushover and still-alive configured, no alarm; guard - router and
 camera reachable; washer - its status answers (the device can be slow for a moment). Checks that can still come right (the BMS units take ~2 minutes after a
 restart) are retried until --wait runs out; the rest are not. Never sends a command. Exit code = number of failed checks.
@@ -23,12 +23,23 @@ PROBE = {"energy": "/api/energy", "anchor": "/api/state", "guard": "/api/status"
 def need(ok, text): return (bool(ok), text)
 
 
+def info(text): return ("info", text)          # shown, never a failure (truthy like a pass)
+
+
 # Module-specific checks: payloads (as the gateway passes them on) -> [(ok, text)]. Pure functions, tested on their own.
 def check_energy(bms: dict, energy: dict) -> list:
     n, total = bms.get("connected_count"), len(bms.get("batteries") or {})
     return [need(n == total and total == 3, f"BMS units connected: {n}/{total}"), need(bms.get("ble_available"), "Bluetooth available"),
             need(not (bms.get("control_status") or {}).get("busy"), "no BMS control busy"),
-            need(not (energy.get("high_soc_float_policy") or {}).get("float_latched"), "Float not latched")]
+            float_line(energy.get("high_soc_float_policy") or {})]
+
+
+def float_line(p: dict):
+    """Latched Float is Float protection doing its job (a cell reached the trigger; Bulk waits until every cell is back at the
+    resume level), not a fault: INFO (the user's choice of 2026-12-08). The gateway still refuses a restart while it lasts."""
+    if not p.get("float_latched"): return need(True, "Float not latched")
+    return info(f"Float latched: Bulk resumes once every cell is at or below {p.get('cell_resume_mv', 0):.0f} mV "
+                f"(highest {p.get('max_cell_mv')} mV, {p.get('max_cell_battery') or '?'}); restarts are refused until then")
 
 
 def check_anchor(state: dict) -> list:
@@ -52,7 +63,7 @@ def check_washer(status: dict) -> list:
 
 
 # Right after a restart a server does not answer yet, the supervisor says "starting" and the gateway has not polled it yet:
-# those come right by themselves, so they are retried too. A 200 without the token, Float latched or an alarm is not.
+# those come right by themselves, so they are retried too. A 200 without the token or an alarm is not.
 WARN_DAYS = 60                                      # a certificate this close to its end fails the check
 
 
@@ -172,7 +183,7 @@ def main(argv=None) -> int:
         for ok, text in r:
             wait = not ok and a.pending_ok and retryable(text)
             failed += not ok and not wait; waiting += wait
-            print(f"{'ok  ' if ok else 'WAIT' if wait else 'FAIL'} {n:8} {text}")
+            print(f"{'INFO' if ok == 'info' else 'ok  ' if ok else 'WAIT' if wait else 'FAIL'} {n:8} {text}")
     total = sum(len(r) for r in results.values())
     print(f"\n{'all ' + str(total) + ' checks ok' if not (failed or waiting) else f'{failed} failed' if failed else f'{total - waiting} of {total} checks ok'}"
           + (f"; {waiting} still coming up (normal after a restart; check again: py -3.12 tools\\verify_live.py)" if waiting else "") + f" ({time.time() - t0:.0f} s)")

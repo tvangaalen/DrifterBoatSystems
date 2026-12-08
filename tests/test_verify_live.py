@@ -17,7 +17,9 @@ class Checks(unittest.TestCase):
         self.assertEqual(self.failed(good), [])
         bad = V.check_energy({"connected_count": 1, "batteries": BATS, "ble_available": True, "control_status": {"busy": True}},
                              {"high_soc_float_policy": {"float_latched": True}})
-        self.assertEqual(self.failed(bad), ["BMS units connected: 1/3", "no BMS control busy", "Float not latched"])
+        self.assertEqual(self.failed(bad), ["BMS units connected: 1/3", "no BMS control busy"])
+        latched = V.float_line({"float_latched": True, "cell_resume_mv": 3350.0, "max_cell_mv": 3396, "max_cell_battery": "BATTERY 1"})
+        self.assertEqual(latched[0], "info"); self.assertIn("3350 mV", latched[1]); self.assertIn("BATTERY 1", latched[1])   # normal protection, not a failure
         self.assertTrue(self.failed(V.check_energy({}, {})))          # no answer is a failure, not a pass
 
     def test_anchor(self):
@@ -49,7 +51,7 @@ class Checks(unittest.TestCase):
         retried = V.retryable
         self.assertTrue(retried("BMS units connected: 0/3") and retried("Orca Core connected: timeout"))
         self.assertTrue(retried("/health: no answer (HTTP 0)") and retried("supervisor: starting, health None") and retried("gateway reaches it: None"))
-        self.assertFalse(retried("Float not latched") or retried("ALARM: Anchor drag") or retried("refused without token (HTTP 200)"))
+        self.assertFalse(retried("Float latched: ...") or retried("ALARM: Anchor drag") or retried("refused without token (HTTP 200)"))
         self.assertTrue(retried("refused without token (HTTP 0)"))
 
 
