@@ -103,7 +103,7 @@ The table of verified controls:
 | Solar | SCM | field 12 + commit 13 | OFF must read 0; ON is permissive (no PV → may revert) |
 | Alternator OFF / ON | Alpha Pro | field 39 *Stop charge* = 1 / 0 + commit 40 (no Bulk request) | field 5 = 5 (Stopped) / 1-3 (charging) |
 | Engine ECU | Yanmar | field 43, 0.0 / 1.0, no commit | field 43 |
-| Float / Bulk events | CombiMaster 42/43 and 38/39, Solar 18/19 and 14/15, Alpha Pro 37/38 and 33/34 | event + commit | the charger-state field = Float (3) / Bulk (1) |
+| Float / Bulk events | CombiMaster 42/43 and 38/39, Solar 18/19 and 14/15, Alpha Pro 37/38 and 33/34 | event + commit | the charger-state field = Float (3) / Bulk (1) or Absorption (2) |
 
 **Operating modes** are lists of these actions (section 4.2). **Settings** (`user_settings.json`) are kept in one table
 (`mastervolt/settings.py`) that defines each setting's default, limits and message, and generates both the server validation and
@@ -131,7 +131,7 @@ Every 3 seconds, on the server:
    attempt fails is retried after 20 s.
 4. When Float *freshly* latches, every battery's SOC is set to 100% once, in a separate thread so a slow Bluetooth write cannot
    delay the loop.
-5. On resume, sources in Float are put back to Bulk, verified (state 1).
+5. On resume, sources in Float are put back to Bulk, verified: state 1, or 2 (Absorption), since a charger whose battery voltage is already high skips Bulk (CombiMaster, 2026-12-08). Only a source that stays in Float fails; it is not retried until the next resume.
 
 The state is in `GET /api/energy` as `high_soc_float_policy` (`active`, `float_latched`, `trigger` = `cell_voltage` or `held`,
 `max_cell_mv`, `sources`, event counters that drive the on-screen notices). Float protection is independent of the native
@@ -285,7 +285,7 @@ Nothing to do: leave the server window open. Open the app on the phone. If the s
 | Refresh BAL stays grey | a balancer refresh is pending | it ends when every balancer has been tried; if it never does, the worker restart (monitor) will clear it - check `worker_restarts` in `GET /api/balancers` |
 | Charge/Discharge command refused | battery not connected/refreshed, or the Bluetooth queue was busy | wait for *connected*, try again; the message names the step that failed |
 | Float message appeared | a cell reached the trigger | expected: it names the battery and cell; the sources return to Bulk by themselves |
-| `charger_house Bulk verify failed` in the Float status | the charger did not confirm Bulk (it may be off, or in another stage) | check the CombiMaster; the protection retries on the next resume |
+| `charger_house Bulk verify failed` in the Float status | the charger stayed in Float after the Bulk event (Absorption counts as resumed); seen on 2026-11-28 and 2026-12-08 | safe (Float is the lower voltage); the charger continues by its own logic; the protection tries again on the next resume, and the message stays until then |
 | History page shows old data | the server was stopped; or the page is cached | press **Update**; the server refreshes its cache every minute |
 | Page does not update after an upgrade | the phone still has the old version of the Drifter app | close and reopen the app |
 | Energy shows *Not reachable* | the server stopped or crashed | the Drifter service starts it again within a minute; look at `C:\DrifterData\energy\logs\` |

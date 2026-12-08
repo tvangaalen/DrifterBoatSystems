@@ -63,6 +63,8 @@
 - Energy: Generator mode sets its own AC input limit (8 A by default, Settings); Sources chart renamed DC sources; Cell
   voltages: tap a battery to show it alone, spread in the tip, the Float limit as a dashed line and the moments it was
   reached (kept in the history)
+- Energy: Float protection's Bulk resume also accepts Absorption (a charger whose battery is already high skips Bulk);
+  only a charger that stays in Float is a failure
 
 ## 1.4
 
