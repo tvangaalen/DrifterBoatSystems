@@ -163,8 +163,8 @@ const TILE_PX = 170;
 function thermo(s, tile) {
   const d = s.decision || {};
   const state = `<div class="hstate ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch state unknown" : heating(s) ? `Heating${s.on_for_s ? ` for ${dur(s.on_for_s)}` : ""}` : "Heater off"}${d.reason ? ` · ${esc(d.reason)}` : ""}</div>`;
-  // the tile is compact (the user's choice of 2026-12-09): the state centred on top, the dial with − and +, the mode buttons at the tiles' button height
-  if (tile) return `<div class="hmain htile">${state.replace('class="hstate', 'class="hstate htop')}<div class="hdialw">${stepBtn(s, -1, true)}${dial(s, TILE_PX)}${stepBtn(s, 1, true)}</div>${modeButtons(s, "intile")}</div>`;
+  // the tile is compact (the user's choice of 2026-12-09): the state centred on top, the dial with − and +, the mode buttons under each other on its right
+  if (tile) return `<div class="hmain htile">${state.replace('class="hstate', 'class="hstate htop')}<div class="hrow"><div class="hdialw">${stepBtn(s, -1, true)}${dial(s, TILE_PX)}${stepBtn(s, 1, true)}</div>${modeButtons(s, "intile vert")}</div></div>`;
   return `<div class="hmain"><div class="hdialw">${stepBtn(s, -1)}${dial(s, 210)}${stepBtn(s, 1)}</div><div class="grow"><div class="hbig">${tempText(s)}</div>
       <div class="muted">${esc(sub(s))}</div>${state}
       ${modeButtons(s, "big")}<div class="hint hmt">${s.mode === "on" && s.on_until ? `On until ${hm(s.on_until)}, then back to Auto` : `On lasts ${dur(s.settings.on_hold_s)}, then back to Auto`}</div></div></div>`;
