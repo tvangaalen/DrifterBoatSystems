@@ -84,6 +84,7 @@
   Temperature chart bridges gaps
 - Heater tile: compact (state centred on top, smaller dial, mode buttons at the tiles' height; no temperature text,
   humidity or On lasts hint)
+- Heater tile: the mode buttons under each other on the right of the dial (less height)
 
 ## 1.4
 
