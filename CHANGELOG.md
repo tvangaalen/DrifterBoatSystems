@@ -78,6 +78,8 @@
 - HVAC: show the device's error next to a red sensor or switch chip
 - Overview: Anchor up and the HVAC tile's active mode in the colour of Switch Inverter OFF, the HVAC safety badge in the
   tile header; HVAC: larger dial texts, Day and night sliders
+- HVAC: − and + beside the dial set the target; a Temperature chart (smooth area, heater on, switch band, humidity)
+  replaces Minutes on per hour
 
 ## 1.4
 
