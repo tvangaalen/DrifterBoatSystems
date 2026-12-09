@@ -55,13 +55,13 @@ function sub(s) {
 const modeButtons = (s, cls) => `<div class="seg hmode ${cls}" role="group" aria-label="HVAC mode">${["off", "auto", "on"].map(k =>
   `<button type="button" class="${cls === "intile" ? "tctl" : ""}" data-hmode="${k}" aria-pressed="${s.mode === k}">${k === "off" ? "Off" : k === "auto" ? "Auto" : "On"}</button>`).join("")}</div>`;
 
-// ---- safety chips: anything red holds the switch OFF (the server decides; this only shows it)
+// ---- safety chips: anything red holds the switch OFF (the server decides; this only shows it); [class, text, the device's error]
 /** @param {any} s */
 function chips(s) {
   const st = s.settings, d = s.decision || {}, out = [];
   if (!s.configured) return [["warn", "Devices not set up"]];
-  out.push(fresh(s) ? ["ok", `Sensor ${dur(s.now - s.sensor.read_at)} ago`] : ["bad", s.sensor.read_at ? `Sensor silent ${dur(s.now - s.sensor.read_at)}` : "No sensor reading"]);
-  out.push(s.switch.error ? ["bad", "Switch not answering"] : ["ok", "Switch answers"]);
+  out.push(fresh(s) ? ["ok", `Sensor ${dur(s.now - s.sensor.read_at)} ago`] : ["bad", s.sensor.read_at ? `Sensor silent ${dur(s.now - s.sensor.read_at)}` : "No sensor reading", s.sensor.error]);
+  out.push(s.switch.error ? ["bad", "Switch not answering", s.switch.error] : ["ok", "Switch answers"]);
   out.push(s.rest_until ? ["warn", `Resting until ${hm(s.rest_until)}`] : [d.safety === "max_on" ? "bad" : "ok", `On ${Math.round((s.on_for_s || 0) / 60)} / ${Math.round(st.max_on_s / 60)} min`]);
   out.push([d.safety === "max_temp" ? "bad" : "ok", `Max ${num(st.max_c, 0)} °C`]);
   if (st.shore_only) out.push(s.shore && s.shore.connected === true ? ["ok", "Shore power"] : ["warn", s.shore && s.shore.connected === false ? "No shore power: held off" : "Shore power unknown: held off"]);
@@ -128,7 +128,7 @@ function mainView(s) {
       ${bars()}<div class="seg hmt" id="hSpan">${[["today", "Today"], ["yesterday", "Yesterday"], ["week", "7 days"]].map(([k, t]) => `<button type="button" data-hspan="${k}" aria-pressed="${span === k}">${t}</button>`).join("")}</div></div>
   </div><div class="stack">
     <div class="card pad"><div class="hhd"><b>${icon("guard")} Safety</b>${safeOk(s) ? '<span class="badge ok">All OK</span>' : '<span class="badge bad">Check</span>'}</div>
-      <div class="hchips">${chips(s).map(([c, t]) => `<span class="chip ${c}">${esc(t)}</span>`).join("")}</div>
+      <div class="hchips">${chips(s).map(([c, t, why]) => `<span class="chip ${c}">${esc(why ? `${t}: ${why}` : t)}</span>`).join("")}</div>
       <div class="hint hmt">Anything red: the switch is held OFF and a push is sent.</div></div>
     <details class="secfold" id="hLogFold" ${logOpen ? "open" : ""}><summary><h2 class="sec">Log<span class="r">${s.log.length} ${icon("chev", "i chev")}</span></h2></summary>
       <div class="card"><div class="log">${logRows(s.log)}</div></div></details>

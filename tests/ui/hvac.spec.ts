@@ -80,3 +80,18 @@ test("HVAC Shore power only: without shore power the heater is held off and show
   expect(posts).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("HVAC: a sensor that refuses its key shows why on the page, the tile keeps it short", async ({ page }) => {
+  const errors = await setUp(page, {});
+  const fx = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "hvac_api_status.json"), "utf8"));
+  const st = JSON.parse(fx.body);
+  st.sensor = { temp: null, humidity: null, read_at: null, error: "Check device key or version" };
+  st.switch.on = false; st.on_for_s = null; st.decision = { ...st.decision, on: false, reason: "No fresh temperature reading", safety: "stale" };
+  await page.route(/\/api\/hvac\/api\/status/, r => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(st) }));
+  await open(page, "#hvac", null);
+  await expect(page.locator(".hchips .chip.bad").first()).toHaveText("No sensor reading: Check device key or version");
+  await open(page, "#overview", null);
+  await expect(page.locator(".hsafe")).toContainText("No sensor reading");
+  await expect(page.locator(".hsafe")).not.toContainText("Check device key");
+  expect(errors).toEqual([]);
+});
