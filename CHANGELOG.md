@@ -76,6 +76,8 @@
 - verify_live: latched Float is shown as INFO (normal protection, with the resume level and the highest cell), no longer
   as a failure
 - HVAC: show the device's error next to a red sensor or switch chip
+- Overview: Anchor up and the HVAC tile's active mode in the colour of Switch Inverter OFF, the HVAC safety badge in the
+  tile header; HVAC: larger dial texts, Day and night sliders
 
 ## 1.4
 
