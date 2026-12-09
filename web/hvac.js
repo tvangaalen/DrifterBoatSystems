@@ -8,6 +8,10 @@ const EV = {safety: ["Safety stop", "Sensor silent, too warm, maximum on time or
 const MIN = ["min_off_s", "stale_s", "max_on_s", "rest_s", "on_hold_s"];       // kept in seconds, shown in minutes
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 let view = "hvac", span = "today", hist = null, histT = 0, histSpan = "", logOpen = false, setDirty = false;
+/** @type {{day_from: string, night_from: string} | null} the Day and night sliders' times while moved and not yet saved */
+let dn = null;
+const toMin = (/** @type {string} */ x) => { const [h, mm] = x.split(":"); return +h * 60 + +mm; };
+const toHm = (/** @type {number} */ v) => `${String(Math.floor(v / 60)).padStart(2, "0")}:${String(v % 60).padStart(2, "0")}`;
 
 /** @param {any} s */
 const fresh = s => s.sensor && s.sensor.read_at != null && s.now - s.sensor.read_at <= s.settings.stale_s;
@@ -38,8 +42,8 @@ function dial(s, px) {
   const big = tg == null ? "–" : Number.isInteger(tg) ? String(tg) : num(tg, 1);
   return `<svg class="dial ${cls}" viewBox="0 0 200 200" style="width:${px}px;height:${px}px" role="img" aria-label="${esc(`${top}${tg != null ? ` ${num(tg, 1)} °C` : ""}${t != null ? `, now ${num(t, 1)} °C` : ""}`)}">
     <circle class="face" cx="100" cy="100" r="96"/><circle class="rim" cx="100" cy="100" r="97"/>${ticks}${tg != null ? tick(tg, 64, 90, "tgt") : ""}
-    <text class="top" x="100" y="78">${top}</text><text class="big" x="100" y="${big.length > 2 ? 124 : 128}"${big.length > 2 ? ' style="font-size:44px"' : ""}>${big}</text>
-    <text class="now" x="100" y="152">${t != null ? `now ${num(t, 1)}°` : ""}</text></svg>`;
+    <text class="top" x="100" y="74">${top}</text><text class="big" x="100" y="${big.length > 2 ? 124 : 128}"${big.length > 2 ? ' style="font-size:44px"' : ""}>${big}</text>
+    <text class="now" x="100" y="158">${t != null ? `now ${num(t, 1)}°` : ""}</text></svg>`;
 }
 /** @param {any} s */
 const tempText = s => fresh(s) ? `${num(s.sensor.temp, 1)} °C` : "– °C";
@@ -85,20 +89,27 @@ const m = {
     const d = s.decision || {};
     return ["stale", "max_temp", "max_on"].includes(d.safety) || s.switch.error ? "bad" : null;
   },
+  /** The safety state in the tile's header, like Energy's Float badge: "Safety OK" or the first thing that holds it off. */
+  tag() {
+    const s = m.state.data; if (!s || !s.configured) return "";
+    const bad = chips(s).find(c => c[0] !== "ok");
+    return bad ? `<span class="badge tag ${bad[0]}" title="${esc(bad[2] ? `${bad[1]}: ${bad[2]}` : bad[1])}">${esc(bad[1])}</span>` : `<span class="badge tag ok">Safety OK</span>`;
+  },
   enter() { view = "hvac"; },
   tile() {
     const s = m.state.data; if (!s) return `<div class="line">${esc(m.state.err.message)}</div>`;
     return `<div class="htile">${dial(s, 96)}<div><div class="u-fs-22 big">${tempText(s)}</div><div class="line">${esc(sub(s))}</div>
-        <div class="line ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch unknown" : heating(s) ? "Heating" : "Heater off"}</div></div></div>
-      ${modeButtons(s, "intile")}
-      <div class="line hsafe ${safeOk(s) ? "" : "badc"}">${icon("guard")} ${safeOk(s) ? "Safety OK" : esc((chips(s).find(c => c[0] !== "ok") || [, ""])[1])}${s.on_for_s ? ` · on ${dur(s.on_for_s)}` : ""}</div>`;
+        <div class="line ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch unknown" : heating(s) ? "Heating" : "Heater off"}${s.on_for_s ? ` · on ${dur(s.on_for_s)}` : ""}</div></div></div>
+      ${modeButtons(s, "intile")}`;
   },
   mount(el) {
     el.innerHTML = `<div id="hDown"></div>
       <div class="u-m-4-0-14 u-maxw-460 seg" id="hViews"><button type="button" data-hview="hvac">HVAC</button><button type="button" data-hview="settings">Settings</button></div>
       <div id="hBody"></div>`;
     el.addEventListener("click", onClick);
-    el.addEventListener("input", e => { if (/** @type {Element} */ (e.target).closest("#hSet")) { setDirty = true; validate(); } });
+    el.addEventListener("input", e => { const t = /** @type {Element} */ (e.target);
+      if (t.closest("#hSet")) { setDirty = true; validate(); }
+      if (t.closest("#hDN")) dnMoved(); });
     el.addEventListener("submit", e => { e.preventDefault(); const f = /** @type {HTMLFormElement} */ (e.target);
       if (f.id === "hSet") saveSettings(); else if (f.dataset.dev) saveDevice(f.dataset.dev); });
     el.addEventListener("toggle", e => { if (/** @type {Element} */ (e.target).id === "hLogFold") logOpen = /** @type {HTMLDetailsElement} */ (e.target).open; }, true);
@@ -111,6 +122,9 @@ const m = {
       if (!$("hSet")) $("hBody").innerHTML = setView(s);
       devStatus(s); return;
     }
+    // a poll never rebuilds the page while a Day and night slider is held or moved and not saved
+    const a = document.activeElement;
+    if ($("hDN") && (dn || (a && a.closest("#hDN")))) return;
     $("hBody").innerHTML = mainView(s);
   },
 };
@@ -123,7 +137,9 @@ function mainView(s) {
     <div class="card pad"><div class="hmain">${dial(s, 210)}<div class="grow"><div class="hbig">${tempText(s)}</div>
       <div class="muted">${esc(sub(s))}</div><div class="hstate ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch state unknown" : heating(s) ? `Heating${s.on_for_s ? ` for ${dur(s.on_for_s)}` : ""}` : "Heater off"}${d.reason ? ` · ${esc(d.reason)}` : ""}</div>
       ${modeButtons(s, "big")}<div class="hint hmt">${s.mode === "on" && s.on_until ? `On until ${hm(s.on_until)}, then back to Auto` : `On lasts ${dur(s.settings.on_hold_s)}, then back to Auto`}</div></div></div></div>
-    <div class="card pad"><div class="hhd"><b>Day and night</b><span class="muted">now: ${esc(d.period || "–")}</span></div>${strip(s.settings)}</div>
+    <div class="card pad" id="hDN"><div class="hhd"><b>Day and night</b><span class="muted">now: ${esc(d.period || "–")}</span></div><div id="hDNstrip">${strip(s.settings)}</div>
+      ${dnRow("day_from", "Day from", s.settings.day_from)}${dnRow("night_from", "Night from", s.settings.night_from)}
+      <div class="btns eq hmt" id="hDNbtns" hidden><button type="button" class="btn sec" id="hDNcancel">Cancel</button><button type="button" class="btn" id="hDNsave">Save times</button></div></div>
     <div class="card pad"><div class="hhd"><b>${span === "week" ? "Minutes on per day" : "Minutes on per hour"}</b><span class="muted">${hist && hist.range === span ? `${dur(hist.on_s)} · ${hist.switch_ons} time${hist.switch_ons === 1 ? "" : "s"}` : ""}</span></div>
       ${bars()}<div class="seg hmt" id="hSpan">${[["today", "Today"], ["yesterday", "Yesterday"], ["week", "7 days"]].map(([k, t]) => `<button type="button" data-hspan="${k}" aria-pressed="${span === k}">${t}</button>`).join("")}</div></div>
   </div><div class="stack">
@@ -142,6 +158,29 @@ function strip(st) {
   return `<div class="hstrip">${seg.filter(([x, y]) => y > x).map(([x, y, k]) => `<div class="${k}" style="width:${(y - x).toFixed(2)}%">${y - x > 18
     ? esc(k === "d" ? `Day ${num(st.day_c, 1)} · ${st.day_from}–${st.night_from}` : `Night ${num(st.night_c, 1)}`) : ""}</div>`).join("")}</div>
     <div class="hticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>`;
+}
+/** A slider for the time day or night starts, in steps of 15 minutes. @param {string} k @param {string} label @param {string} v */
+function dnRow(k, label, v) {
+  return `<div class="hdn"><label for="hdn_${k}">${label}</label><input type="range" id="hdn_${k}" data-dn="${k}" min="0" max="1425" step="15" value="${toMin(v)}"><b class="num" id="hdn_${k}_t">${esc(v)}</b></div>`;
+}
+/** A slider moved: the strip and the time follow at once; Save sends both times. */
+function dnMoved() {
+  const s = m.state.data; if (!s) return;
+  const val = (/** @type {string} */ k) => toHm(+(/** @type {HTMLInputElement} */ ($(`hdn_${k}`)).value));
+  dn = {day_from: val("day_from"), night_from: val("night_from")};
+  if (dn.day_from === s.settings.day_from && dn.night_from === s.settings.night_from) dn = null;
+  const cur = {...s.settings, ...(dn || {})};
+  $("hdn_day_from_t").textContent = cur.day_from; $("hdn_night_from_t").textContent = cur.night_from;
+  $("hDNstrip").innerHTML = strip(cur);
+  $("hDNbtns").hidden = !dn;
+  const same = cur.day_from === cur.night_from, save = /** @type {HTMLButtonElement} */ ($("hDNsave"));
+  save.disabled = same; save.title = same ? "Day and night must start at different times" : "";
+}
+async function saveDN() {
+  if (!dn) return;
+  const body = {...dn};
+  try { await D.run(m, $("hDNsave"), () => D.api("hvac", "/api/settings", body), "Times saved"); dn = null; } catch (e) { return; }
+  /** @type {HTMLElement} */ (document.activeElement)?.blur?.(); m.render();
 }
 function bars() {
   if (!hist || hist.range !== span) return `<div class="hbars"></div><div class="hticks"><span>&nbsp;</span></div>`;
@@ -267,6 +306,8 @@ async function onClick(e) {
   if (!b) return;
   if (b.dataset.hview) { const was = view; view = b.dataset.hview; if (view === "settings" && was !== view) $("hBody").innerHTML = ""; m.render(); if (was !== view) { window.scrollTo(0, 0); D.poll(m, true); } return; }
   if (b.dataset.hspan) { span = b.dataset.hspan; m.render(); D.poll(m, true); return; }
+  if (b.id === "hDNsave") { saveDN(); return; }
+  if (b.id === "hDNcancel") { dn = null; b.blur(); m.render(); return; }
   if (b.dataset.ntest) {
     const ch = D.notifyChoice("hn-", b.dataset.ntest);
     D.run(null, b, () => D.api("hvac", "/api/notify-test", {event: b.dataset.ntest, ...ch}), "Test sent").catch(() => {});

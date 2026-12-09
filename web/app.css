@@ -657,20 +657,22 @@ details.repfold{margin:4px 16px 12px}details.repfold .mdreport{padding:0 0 4px} 
 .dial .k{stroke:var(--dial-dim);stroke-width:1.4;stroke-linecap:round}.dial .k.lit{stroke:var(--dial-fg);stroke-width:2.4}
 .dial .tgt{stroke:var(--dial-fg);stroke-width:4;stroke-linecap:round}
 .dial text{fill:var(--dial-fg);text-anchor:middle;font-variant-numeric:tabular-nums}.dial .big{font-size:54px;font-weight:400;letter-spacing:-.02em}
-.dial .top{font-size:12px;font-weight:600}.dial .now{font-size:12px;fill:var(--dial-dim)}
+.dial .top{font-size:16px;font-weight:600}.dial .now{font-size:16px;fill:var(--dial-fg);opacity:.8}
 .dial.heat .k.lit,.dial.heat .top{stroke:var(--dial-heat);fill:var(--dial-heat)}.dial.heat .top{stroke:none}
 .dial.stop .k.lit,.dial.stop .top{stroke:var(--dial-stop);fill:var(--dial-stop)}.dial.stop .top{stroke:none}
 .dial.off .big,.dial.none .big{fill:var(--dial-dim)}
 .htile{display:flex;gap:14px;align-items:center}.htile .line{margin-top:2px}
 .tile .hmode{margin-top:12px;position:relative;z-index:2}.hmode button{min-height:44px}.hmode.big button{min-height:56px;font-size:17px}
 .hmode button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
-.hsafe{margin-top:8px;display:flex;align-items:center;gap:6px}.hsafe .i{width:16px;height:16px}
+.hmode.intile button[aria-pressed="true"]{background:var(--accent);color:var(--onaccent)}   /* the tile's active mode: the colour of the tile buttons that are on (Switch Inverter OFF) */
+
 .hmain{display:flex;flex-wrap:wrap;justify-content:center;gap:18px;align-items:center}.hmain .grow{flex:1 1 250px;min-width:0}.hbig{font-size:34px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .hstate{margin:4px 0 12px;font-size:14px;font-weight:600}.hmt{margin-top:8px}
 .hhd{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}.hhd b{display:flex;align-items:center;gap:6px}.hhd .i{width:18px;height:18px}
 .hstrip{display:flex;height:30px;border-radius:8px;overflow:hidden;font-size:12px;font-weight:600}
 .hstrip div{display:flex;align-items:center;padding:0 8px;white-space:nowrap;overflow:hidden}.hstrip .d{background:var(--warnbg);color:var(--warn)}.hstrip .n{background:var(--accentbg);color:var(--accent)}
 .hticks{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:4px}
+.hdn{display:flex;align-items:center;gap:10px;margin-top:10px}.hdn label{width:84px;flex:none;font-size:14px}.hdn input{flex:1;min-width:0;height:40px;accent-color:var(--accent)}.hdn b{width:48px;text-align:right}
 .hbars{display:flex;gap:2px;align-items:flex-end;height:90px}.hbars div{flex:1;background:var(--line);border-radius:2px 2px 0 0}.hbars div.on{background:var(--warn)}
 .hchips{display:flex;flex-wrap:wrap;gap:6px}.chip.ok{background:var(--okbg);color:var(--ok)}.chip.warn{background:var(--warnbg);color:var(--warn)}.chip.bad{background:var(--badbg);color:var(--bad);font-weight:650}
 .hdevf{width:min(220px,52vw)}

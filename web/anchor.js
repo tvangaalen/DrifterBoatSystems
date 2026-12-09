@@ -109,7 +109,7 @@ const m = {
       <div class="minis"><div class="mini"><div class="l">Depth</div><div class="n">${b.depth != null ? f1(b.depth) + " m" : "–"}</div></div>
       <div class="mini"><div class="l">Wind</div><div class="n">${b.tws != null ? f0(b.tws) + " kn" : "–"}</div></div>
       <div class="mini"><div class="l">GPS</div><div class="n ${s.gps_age == null || s.gps_age > 10 ? "warnc" : ""}">${s.gps_age == null ? "none" : s.gps_age < 5 ? "live" : ago(s.gps_age)}</div></div></div>
-      ${a ? `<button class="tctl tbtn btn sec" type="button" id="ovRaise">${icon("anchor")} Anchor up – stop watch</button>`
+      ${a ? `<button class="tctl tbtn btn sec" type="button" id="ovRaise" aria-pressed="true">${icon("anchor")} Anchor up – stop watch</button>`
         : `<button class="tctl tbtn btn sec" type="button" id="ovDrop" ${b.pos ? "" : "disabled"}>${icon("anchor")} Drop anchor &amp; start watch</button>`}`;
   },
   mount(el) {

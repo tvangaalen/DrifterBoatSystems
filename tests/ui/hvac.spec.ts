@@ -91,7 +91,30 @@ test("HVAC: a sensor that refuses its key shows why on the page, the tile keeps 
   await open(page, "#hvac", null);
   await expect(page.locator(".hchips .chip.bad").first()).toHaveText("No sensor reading: Check device key or version");
   await open(page, "#overview", null);
-  await expect(page.locator(".hsafe")).toContainText("No sensor reading");
-  await expect(page.locator(".hsafe")).not.toContainText("Check device key");
+  const tag = page.locator('.tile:has(a[href="#hvac"]) .th .badge.tag');
+  await expect(tag).toHaveText("No sensor reading"); await expect(tag).toHaveClass(/bad/);
+  await expect(tag).toHaveAttribute("title", "No sensor reading: Check device key or version");
+  expect(errors).toEqual([]);
+});
+
+test("HVAC: the Day and night sliders move the times in steps of 15 min; Save sends both, Cancel sends nothing", async ({ page }) => {
+  const posts: Posted[] = [];
+  const errors = await setUp(page, { posts });
+  await open(page, "#hvac", null);
+  await expect(page.locator("#hDNbtns")).toBeHidden();
+  await page.locator("#hdn_day_from").fill("465");
+  await expect(page.locator("#hdn_day_from_t")).toHaveText("07:45");
+  await expect(page.locator("#hDNbtns")).toBeVisible();
+  await page.locator("#hDNcancel").click();
+  await expect(page.locator("#hDNbtns")).toBeHidden();
+  expect(posts).toEqual([]);
+  await page.locator("#hdn_night_from").fill("1350");
+  await expect(page.locator("#hdn_night_from_t")).toHaveText("22:30");
+  await page.waitForTimeout(6000);                 // a poll in between keeps the moved slider
+  await expect(page.locator("#hdn_night_from_t")).toHaveText("22:30");
+  await page.locator("#hDNsave").click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0].url).toContain("/api/hvac/api/settings");
+  expect(Object.keys(posts[0].body as object).sort()).toEqual(["day_from", "night_from"]); expect((posts[0].body as any).night_from).toBe("22:30");
   expect(errors).toEqual([]);
 });
