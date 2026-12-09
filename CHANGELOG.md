@@ -80,6 +80,8 @@
   tile header; HVAC: larger dial texts, Day and night sliders
 - HVAC: − and + beside the dial set the target; a Temperature chart (smooth area, heater on, switch band, humidity)
   replaces Minutes on per hour
+- Heater (was HVAC): the Overview tile is the page's thermostat card with - and +, the active mode is blue, the
+  Temperature chart bridges gaps
 
 ## 1.4
 
