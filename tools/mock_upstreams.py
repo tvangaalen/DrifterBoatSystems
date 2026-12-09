@@ -368,8 +368,11 @@ class HVAC:
             for h0, mins in ((6.5, 35 + 5 * (d % 3)), (8.0, 20), (18.0, 25 + 4 * (d % 4)), (21.5, 30)):
                 t = day0 + d * 86400 + h0 * 3600
                 if t + mins * 60 < now - 600: store.add_switch(t, True); store.add_switch(t + mins * 60, False)
-        for k in range(int((now - day0) // 300)):
-            t = day0 + k * 300; store._hist["temps"].append([round(t), round(18.6 + 1.4 * math.sin(t / 5400), 2), 54])
+        S = store._hist["switch"]; c = 17.0
+        for k in range(int((now - day0) // 300)):           # the cabin warms while the heater is on and cools otherwise; humidity falls as it warms
+            t = day0 + k * 300; on = any(S[i][1] and S[i][0] <= t < S[i + 1][0] for i in range(len(S) - 1))
+            c = min(22.0, c + 0.32) if on else max(15.5, c - 0.05 - 0.02 * (c - 16))
+            store._hist["temps"].append([round(t), round(c + 0.05 * math.sin(t / 900), 2), round(60 - 2.5 * (c - 16) + 2 * math.sin(t / 7200))])
         store.add_switch(now - 1500, True); store.update_state(mode="auto", on_since=now - 1500, off_since=None)
         store.add_event(now - 1500, "On: Below 19.5 °C"); store.add_event(now - 4000, "Off: Reached 20.5 °C"); store.add_event(now - 9000, "Mode Auto (app)")
         self.ctl = Controller(store, io=IO(), notifier=Push(), clock=clock, shore=lambda: True)   # never the real energy module

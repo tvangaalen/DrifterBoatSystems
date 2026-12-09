@@ -1,7 +1,7 @@
 """The HTTP API (behind the gateway's allowlist, `hvac` in drifter.py ROUTES):
 
     GET  /api/status                       mode, sensor, switch, the decision, settings, devices (keys masked), log
-    GET  /api/history?range=today|yesterday|week   minutes on per hour/day and the temperatures
+    GET  /api/history?range=today|yesterday|week   minutes on per hour/day, the temperatures and the heater's on times
     POST /api/mode                         {"mode": "off" | "auto" | "on"} (On lasts `on_hold_s`, then Auto)
     POST /api/settings                     thermostat, safety and {"notify": {...}}
     POST /api/devices/switch|sensor        {"ip", "id", "key", "version", data points}; an empty key keeps the saved one

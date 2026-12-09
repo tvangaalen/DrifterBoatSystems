@@ -106,6 +106,7 @@ class ControllerTest(unittest.TestCase):
         self.tick(); self.assertEqual((self.io.sent, self.io.on), ([True], True))        # 18.0 < 19.5
         self.io.temp = 205; self.tick(); self.assertEqual(self.io.sent, [True, False])   # 20.5: off
         h = self.c.history("today"); self.assertEqual((h["switch_ons"], len(h["minutes"])), (1, 24))
+        self.assertEqual(len(h["on"]), 1); self.assertLess(h["on"][0][0], h["on"][0][1])
         self.assertEqual([e[1].split(":")[0] for e in self.store.history()["events"]][-2:], ["On", "Off"])
 
     def test_nothing_without_keys(self):

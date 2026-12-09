@@ -10,6 +10,8 @@ const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 let view = "hvac", span = "today", hist = null, histT = 0, histSpan = "", logOpen = false, setDirty = false;
 /** @type {{day_from: string, night_from: string} | null} the Day and night sliders' times while moved and not yet saved */
 let dn = null;
+/** @type {{key: string, v: number, timer: number} | null} a target changed with − / + and not yet sent (sent 1.2 s after the last tap) */
+let tgt = null;
 const toMin = (/** @type {string} */ x) => { const [h, mm] = x.split(":"); return +h * 60 + +mm; };
 const toHm = (/** @type {number} */ v) => `${String(Math.floor(v / 60)).padStart(2, "0")}:${String(v % 60).padStart(2, "0")}`;
 
@@ -29,7 +31,7 @@ const tick = (c, r1, r2, k) => { const a = ang(c), x = Math.cos(a), y = Math.sin
   return `<line class="${k}" x1="${(100 + r1 * x).toFixed(1)}" y1="${(100 + r1 * y).toFixed(1)}" x2="${(100 + r2 * x).toFixed(1)}" y2="${(100 + r2 * y).toFixed(1)}"/>`; };
 /** @param {any} s @param {number} px */
 function dial(s, px) {
-  const d = s.decision || {}, t = fresh(s) ? s.sensor.temp : null, tg = s.mode === "off" && !d.frost ? null : d.target ?? null;
+  const d = s.decision || {}, t = fresh(s) ? s.sensor.temp : null, tg = tgt ? tgt.v : s.mode === "off" && !d.frost ? null : d.target ?? null;
   const stop = ["stale", "max_temp", "max_on"].includes(d.safety);
   const cls = !s.configured || t == null ? "none" : stop ? "stop" : heating(s) ? "heat" : s.mode === "off" ? "off" : "idle";
   const lo = t != null && tg != null ? Math.min(t, tg) : null, hi = t != null && tg != null ? Math.max(t, tg) : null;
@@ -134,14 +136,14 @@ const m = {
 function mainView(s) {
   const d = s.decision || {};
   return `<div class="grid g2l"><div class="stack">
-    <div class="card pad"><div class="hmain">${dial(s, 210)}<div class="grow"><div class="hbig">${tempText(s)}</div>
+    <div class="card pad"><div class="hmain"><div class="hdialw">${stepBtn(s, -1)}${dial(s, 210)}${stepBtn(s, 1)}</div><div class="grow"><div class="hbig">${tempText(s)}</div>
       <div class="muted">${esc(sub(s))}</div><div class="hstate ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch state unknown" : heating(s) ? `Heating${s.on_for_s ? ` for ${dur(s.on_for_s)}` : ""}` : "Heater off"}${d.reason ? ` · ${esc(d.reason)}` : ""}</div>
       ${modeButtons(s, "big")}<div class="hint hmt">${s.mode === "on" && s.on_until ? `On until ${hm(s.on_until)}, then back to Auto` : `On lasts ${dur(s.settings.on_hold_s)}, then back to Auto`}</div></div></div></div>
     <div class="card pad" id="hDN"><div class="hhd"><b>Day and night</b><span class="muted">now: ${esc(d.period || "–")}</span></div><div id="hDNstrip">${strip(s.settings)}</div>
       ${dnRow("day_from", "Day from", s.settings.day_from)}${dnRow("night_from", "Night from", s.settings.night_from)}
       <div class="btns eq hmt" id="hDNbtns" hidden><button type="button" class="btn sec" id="hDNcancel">Cancel</button><button type="button" class="btn" id="hDNsave">Save times</button></div></div>
-    <div class="card pad"><div class="hhd"><b>${span === "week" ? "Minutes on per day" : "Minutes on per hour"}</b><span class="muted">${hist && hist.range === span ? `${dur(hist.on_s)} · ${hist.switch_ons} time${hist.switch_ons === 1 ? "" : "s"}` : ""}</span></div>
-      ${bars()}<div class="seg hmt" id="hSpan">${[["today", "Today"], ["yesterday", "Yesterday"], ["week", "7 days"]].map(([k, t]) => `<button type="button" data-hspan="${k}" aria-pressed="${span === k}">${t}</button>`).join("")}</div></div>
+    <div class="card pad"><div class="hhd"><b>Temperature</b><span class="muted">${hist && hist.range === span ? `${dur(hist.on_s)} · ${hist.switch_ons} time${hist.switch_ons === 1 ? "" : "s"}` : ""}</span></div>
+      ${chart(s.settings)}<div class="seg hmt" id="hSpan">${[["today", "Today"], ["yesterday", "Yesterday"], ["week", "7 days"]].map(([k, t]) => `<button type="button" data-hspan="${k}" aria-pressed="${span === k}">${t}</button>`).join("")}</div></div>
   </div><div class="stack">
     <div class="card pad"><div class="hhd"><b>${icon("guard")} Safety</b>${safeOk(s) ? '<span class="badge ok">All OK</span>' : '<span class="badge bad">Check</span>'}</div>
       <div class="hchips">${chips(s).map(([c, t, why]) => `<span class="chip ${c}">${esc(why ? `${t}: ${why}` : t)}</span>`).join("")}</div>
@@ -158,6 +160,31 @@ function strip(st) {
   return `<div class="hstrip">${seg.filter(([x, y]) => y > x).map(([x, y, k]) => `<div class="${k}" style="width:${(y - x).toFixed(2)}%">${y - x > 18
     ? esc(k === "d" ? `Day ${num(st.day_c, 1)} · ${st.day_from}–${st.night_from}` : `Night ${num(st.night_c, 1)}`) : ""}</div>`).join("")}</div>
     <div class="hticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>`;
+}
+/** − or + beside the dial (the user's choice of 2026-12-09, mockup 2): 0.5 °C on the target of the period now (day or night).
+ * @param {any} s @param {number} dir */
+function stepBtn(s, dir) {
+  const p = (s.decision || {}).period === "night" ? "night" : "day";
+  return `<button type="button" class="btn sec hstep" data-hstep="${dir}" aria-label="${dir < 0 ? "Lower" : "Raise"} the ${p} temperature">${dir < 0 ? "−" : "+"}</button>`;
+}
+/** A − / + tap: the dial shows the new target at once; it is sent 1.2 s after the last tap, so a few taps are one save. @param {number} dir */
+function stepTarget(dir) {
+  const s = m.state.data; if (!s) return;
+  const st = s.settings, key = (s.decision || {}).period === "night" ? "night_c" : "day_c";
+  const cur = tgt && tgt.key === key ? tgt.v : st[key], v = Math.round((cur + dir * 0.5) * 2) / 2;
+  if (v + st.hysteresis_c >= st.max_c) { D.toast(`Not above ${num(st.max_c - st.hysteresis_c - 0.5, 1)} °C: the safety limit is ${num(st.max_c, 0)} °C`, true); return; }
+  if (v - st.hysteresis_c <= st.frost_c || v < 5) { D.toast(`Not below ${num(Math.max(5, st.frost_c + st.hysteresis_c + 0.5), 1)} °C: the frost guard is ${num(st.frost_c, 0)} °C`, true); return; }
+  if (tgt) clearTimeout(tgt.timer);
+  tgt = {key, v, timer: window.setTimeout(sendTarget, 1200)};
+  document.querySelectorAll(".hmain .dial, .htile .dial").forEach(el => { el.outerHTML = dial(s, el.closest(".htile") ? 96 : 210); });
+}
+async function sendTarget() {
+  if (!tgt) return;
+  const {key, v} = tgt;
+  try { await D.api("hvac", "/api/settings", {[key]: v}); D.toast(`${key === "night_c" ? "Night" : "Day"} temperature ${num(v, 1)} °C`); }
+  catch (e) { D.toast(/** @type {Error} */ (e).message, true); }
+  if (tgt && tgt.key === key && tgt.v === v) tgt = null;
+  D.poll(m, true);
 }
 /** A slider for the time day or night starts, in steps of 15 minutes. @param {string} k @param {string} label @param {string} v */
 function dnRow(k, label, v) {
@@ -182,13 +209,49 @@ async function saveDN() {
   try { await D.run(m, $("hDNsave"), () => D.api("hvac", "/api/settings", body), "Times saved"); dn = null; } catch (e) { return; }
   /** @type {HTMLElement} */ (document.activeElement)?.blur?.(); m.render();
 }
-function bars() {
-  if (!hist || hist.range !== span) return `<div class="hbars"></div><div class="hticks"><span>&nbsp;</span></div>`;
-  const top = Math.max(span === "week" ? 60 : 15, ...hist.minutes);
-  const label = (/** @type {number} */ i) => span === "week" ? WD[new Date((hist.start + i * hist.step) * 1000).getDay()] : "";
-  return `<div class="hbars">${hist.minutes.map((v, i) => `<div class="${v ? "on" : ""}" style="height:${Math.max(2, v / top * 100).toFixed(1)}%" title="${esc(span === "week" ? label(i) : `${String(i).padStart(2, "0")}:00`)} · ${v} min"></div>`).join("")}</div>
-    <div class="hticks">${span === "week" ? hist.minutes.map((_, i) => `<span>${label(i)}</span>`).join("") : "<span>00</span><span>06</span><span>12</span><span>18</span><span>24</span>"}</div>`;
+/** Is local minute `mm` in the day period? @param {any} st @param {number} mm */
+const isDay = (st, mm) => { const a = toMin(st.day_from), b = toMin(st.night_from); return a < b ? mm >= a && mm < b : mm >= a || mm < b; };
+/** A smooth path through the points (a cubic per step with level handles: no overshoot past a sample). @param {number[][]} p */
+const smooth = p => p.map((q, i) => i ? ` C${((p[i - 1][0] + q[0]) / 2).toFixed(1)},${p[i - 1][1].toFixed(1)} ${((p[i - 1][0] + q[0]) / 2).toFixed(1)},${q[1].toFixed(1)} ${q[0].toFixed(1)},${q[1].toFixed(1)}` : `M${q[0].toFixed(1)},${q[1].toFixed(1)}`).join("");
+/** The Temperature chart (the user's choice of 2026-12-09, mockup 4 with the target band and humidity): the cabin temperature as a smooth
+ * area, orange where the heater was on, the switch band (target ± hysteresis, from the current day/night settings) shaded, humidity
+ * as a faint line on its own scale (right). A gap of more than 20 min in the samples breaks the line. @param {any} st */
+function chart(st) {
+  const W = 400, H = 170, L = 30, R = 30, T = 8, B = 20;
+  if (!hist || hist.range !== span) return `<svg class="hchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Temperature"></svg><div class="legend"><span>&nbsp;</span></div>`;
+  const t0 = hist.start, t1 = hist.start + hist.step * hist.minutes.length, hy = st.hysteresis_c;
+  /** @type {number[][]} */ const temps = hist.temps.filter((/** @type {number[]} */ x) => x[1] != null);
+  /** @type {[number, number, number][]} */ const band = [];
+  for (let t = t0; t <= Math.min(t1, s0now()); t += 900) { const d = new Date(t * 1000), c = isDay(st, d.getHours() * 60 + d.getMinutes()) ? st.day_c : st.night_c; band.push([t, c - hy, c + hy]); }
+  const vals = [...temps.map(x => x[1]), ...band.flatMap(b => [b[1], b[2]])];
+  let lo = Math.floor(Math.min(...vals, 99) - 0.5), hi = Math.ceil(Math.max(...vals, -99) + 0.5);
+  if (!isFinite(lo) || !isFinite(hi) || hi - lo < 4) { const mid = isFinite(lo) && isFinite(hi) ? (lo + hi) / 2 : st.day_c; lo = Math.floor(mid - 2); hi = lo + 4; }
+  const hum = temps.filter(x => x[2] != null).map(x => x[2]);
+  const hlo = Math.max(0, Math.floor((Math.min(...hum, 100) - 5) / 10) * 10), hhi = Math.min(100, Math.ceil((Math.max(...hum, 0) + 5) / 10) * 10);
+  const X = (/** @type {number} */ t) => L + (W - L - R) * (t - t0) / (t1 - t0), Y = (/** @type {number} */ v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const YH = (/** @type {number} */ v) => T + (H - T - B) * (1 - (v - hlo) / Math.max(1, hhi - hlo)), base = H - B;
+  const every = span === "week" ? 3 : 1;                         // a week: every 15 min is plenty for the line
+  /** @type {number[][][]} */ const runs = []; let prev = -1e12;
+  temps.forEach((x, i) => { if (i % every && i !== temps.length - 1) return; if (x[0] - prev > 1200) runs.push([]); runs[runs.length - 1].push(x); prev = x[0]; });
+  const area = runs.filter(r => r.length > 1).map(r => `${smooth(r.map(x => [X(x[0]), Y(x[1])]))} L${X(r[r.length - 1][0]).toFixed(1)},${base} L${X(r[0][0]).toFixed(1)},${base} Z`).join(" ");
+  const line = runs.filter(r => r.length > 1).map(r => smooth(r.map(x => [X(x[0]), Y(x[1])]))).join(" ");
+  const hline = runs.map(r => r.filter(x => x[2] != null)).filter(r => r.length > 1).map(r => smooth(r.map(x => [X(x[0]), YH(x[2])]))).join(" ");
+  const bandP = band.length > 1 ? `M${band.map(b => `${X(b[0]).toFixed(1)},${Y(b[2]).toFixed(1)}`).join(" L")} L${band.slice().reverse().map(b => `${X(b[0]).toFixed(1)},${Y(b[1]).toFixed(1)}`).join(" L")} Z` : "";
+  const clip = `hclip${span}`, on = /** @type {number[][]} */ (hist.on || []);
+  const step = hi - lo > 8 ? 2 : 1; let grid = "";
+  for (let v = lo; v <= hi; v += step) grid += `<line class="g" x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text x="${L - 4}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${v}°</text>`;
+  if (hum.length) [hlo, hhi].forEach(v => { grid += `<text class="hu" x="${W - R + 4}" y="${(YH(v) + 4).toFixed(1)}">${v}%</text>`; });
+  const ticks = span === "week" ? hist.minutes.map((/** @type {number} */ _, /** @type {number} */ i) => `<text x="${X(t0 + (i + 0.5) * 86400).toFixed(1)}" y="${H - 5}" text-anchor="middle">${WD[new Date((t0 + i * 86400) * 1000).getDay()]}</text>`).join("")
+    : [0, 6, 12, 18, 24].map(hh => `<text x="${X(t0 + hh * 3600).toFixed(1)}" y="${H - 5}" text-anchor="middle">${String(hh).padStart(2, "0")}</text>`).join("");
+  return `<svg class="hchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Temperature, heater on times, switch band and humidity">
+    <defs><clipPath id="${clip}">${on.map(([a, b]) => `<rect x="${X(a).toFixed(1)}" y="0" width="${Math.max(1, X(b) - X(a)).toFixed(1)}" height="${H}"/>`).join("")}</clipPath></defs>
+    ${grid}${ticks}${bandP ? `<path class="tb" d="${bandP}"/>` : ""}
+    ${area ? `<path class="ta" d="${area}"/><path class="ton" d="${area}" clip-path="url(#${clip})"/>` : ""}
+    ${hline ? `<path class="th" d="${hline}"/>` : ""}${line ? `<path class="tl" d="${line}"/>` : ""}
+    ${temps.length ? "" : `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">No temperatures in this period</text>`}</svg>
+    <div class="legend hleg"><span><i class="tl"></i>Temperature</span><span><i class="ton"></i>Heater on</span><span><i class="tb"></i>Switch band</span>${hum.length ? `<span><i class="th"></i>Humidity</span>` : ""}</div>`;
 }
+const s0now = () => (m.state.data && m.state.data.now) || Date.now() / 1000;
 /** @param {[number, string][]} log */
 function logRows(log) {
   let last = "", html = "";
@@ -307,6 +370,7 @@ async function onClick(e) {
   if (b.dataset.hview) { const was = view; view = b.dataset.hview; if (view === "settings" && was !== view) $("hBody").innerHTML = ""; m.render(); if (was !== view) { window.scrollTo(0, 0); D.poll(m, true); } return; }
   if (b.dataset.hspan) { span = b.dataset.hspan; m.render(); D.poll(m, true); return; }
   if (b.id === "hDNsave") { saveDN(); return; }
+  if (b.dataset.hstep) { stepTarget(+b.dataset.hstep); return; }
   if (b.id === "hDNcancel") { dn = null; b.blur(); m.render(); return; }
   if (b.dataset.ntest) {
     const ch = D.notifyChoice("hn-", b.dataset.ntest);

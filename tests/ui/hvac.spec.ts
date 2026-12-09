@@ -1,11 +1,11 @@
 // HVAC (mockup 4 of 2026-12-08): the mode buttons send at once, from the tile and the page; the day/night strip, the
-// minutes on per hour (today, yesterday, 7 days) and the safety chips; the settings are saved with one Save, switching
+// the Temperature chart (today, yesterday, 7 days) and the safety chips; the settings are saved with one Save, switching
 // the frost guard off asks first (Keep it on the default); a device's local key is typed hidden and never shown.
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect, setUp, open, type Posted } from "./support";
 
-test("HVAC: the tile and the page send the mode; the page shows the thermostat, day and night, minutes on and safety", async ({ page }) => {
+test("HVAC: the tile and the page send the mode; the page shows the thermostat, day and night, the temperature chart and safety", async ({ page }) => {
   const posts: Posted[] = [];
   const errors = await setUp(page, { posts });
   await open(page, "#overview", null);
@@ -18,11 +18,13 @@ test("HVAC: the tile and the page send the mode; the page shows the thermostat, 
 
   await open(page, "#hvac", null);
   await expect(page.locator(".hstrip .d")).toContainText("Day 20.0");
-  await expect(page.locator(".hbars div")).toHaveCount(24);
+  await expect(page.locator(".hchart .tl")).toHaveCount(1); await expect(page.locator(".hchart .tb")).toHaveCount(1);
+  await expect(page.locator(".hchart .th")).toHaveCount(1); await expect(page.locator(".hchart clipPath rect")).not.toHaveCount(0);
+  await expect(page.locator(".hleg")).toHaveText(/Temperature.*Heater on.*Switch band.*Humidity/);
   await expect(page.locator(".hchips .chip.bad")).toHaveCount(0);
   await expect(page.locator("#hLogFold")).not.toHaveAttribute("open", "");    // the log is folded by default
   await page.locator("[data-hspan=week]").click();
-  await expect(page.locator(".hbars div")).toHaveCount(7);
+  await expect(page.locator(".hchart text", { hasText: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/ })).toHaveCount(7);
   await page.locator(".hmode.big [data-hmode=on]").click();
   await expect.poll(() => posts.at(-1)?.body).toEqual({ mode: "on" });
   expect(errors).toEqual([]);
@@ -116,5 +118,20 @@ test("HVAC: the Day and night sliders move the times in steps of 15 min; Save se
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0].url).toContain("/api/hvac/api/settings");
   expect(Object.keys(posts[0].body as object).sort()).toEqual(["day_from", "night_from"]); expect((posts[0].body as any).night_from).toBe("22:30");
+  expect(errors).toEqual([]);
+});
+
+test("HVAC: − and + beside the dial change the target of the period now in 0.5 °C steps; a few taps are one save", async ({ page }) => {
+  const posts: Posted[] = [];
+  const errors = await setUp(page, { posts });
+  await open(page, "#hvac", null);
+  await expect(page.locator(".hmain .dial .big")).toHaveText("20");
+  await page.locator("[data-hstep='1']").click(); await page.locator("[data-hstep='1']").click(); await page.locator("[data-hstep='1']").click();
+  await expect(page.locator(".hmain .dial .big")).toHaveText("21.5");
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0].url).toContain("/api/hvac/api/settings"); expect(posts[0].body).toEqual({ day_c: 21.5 });
+  await page.locator("[data-hstep='-1']").click();
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1].body).toEqual({ day_c: 19.5 });             // the fixture still says 20: one step down from there
   expect(errors).toEqual([]);
 });

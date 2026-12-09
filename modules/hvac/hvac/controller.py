@@ -215,21 +215,22 @@ class Controller:
                     "log": self.store.history()["events"][-60:][::-1]}
 
     def history(self, span: str) -> dict:
-        """Minutes on per hour (today, yesterday) or per day (week), and the temperatures, from the switch's changes."""
+        """Minutes on per hour (today, yesterday) or per day (week), the temperatures and the times the heater was on ([from, to])."""
         now = self.clock(); h = self.store.history(); S = h["switch"]
         mid = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         if span == "today": start, step, n = mid, 3600, 24
         elif span == "yesterday": start, step, n = mid - 86400, 3600, 24
         elif span == "week": start, step, n = mid - 6 * 86400, 86400, 7
         else: raise ValueError("range must be today, yesterday or week")
-        end = start + step * n; on_s = [0.0] * n; switches = 0
+        end = start + step * n; on_s = [0.0] * n; switches = 0; spans = []
         for i, (t, on) in enumerate(S):
             if on and t >= start and t < end: switches += 1
             if not on: continue
             t1 = S[i + 1][0] if i + 1 < len(S) else now
             a, b = max(t, start), min(t1, end, now)
+            if a < b: spans.append([round(a), round(b)])
             while a < b:
                 k = int((a - start) // step); edge = min(b, start + (k + 1) * step); on_s[k] += edge - a; a = edge
         temps = [x for x in h["temps"] if start <= x[0] < end]
         return {"range": span, "start": start, "step": step, "minutes": [round(x / 60) for x in on_s], "on_s": round(sum(on_s)),
-                "switch_ons": switches, "temps": temps}
+                "switch_ons": switches, "temps": temps, "on": spans}
