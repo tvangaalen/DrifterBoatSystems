@@ -75,6 +75,7 @@
   inverter (frost guard and mode On included); switching it off asks first
 - verify_live: latched Float is shown as INFO (normal protection, with the resume level and the highest cell), no longer
   as a failure
+- HVAC: show the device's error next to a red sensor or switch chip
 
 ## 1.4
 
