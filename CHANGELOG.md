@@ -82,6 +82,8 @@
   replaces Minutes on per hour
 - Heater (was HVAC): the Overview tile is the page's thermostat card with - and +, the active mode is blue, the
   Temperature chart bridges gaps
+- Heater tile: compact (state centred on top, smaller dial, mode buttons at the tiles' height; no temperature text,
+  humidity or On lasts hint)
 
 ## 1.4
 
