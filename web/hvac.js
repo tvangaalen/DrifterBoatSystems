@@ -159,11 +159,15 @@ function strip(st) {
 }
 /** The thermostat: the dial with − and +, the temperature, the state and the mode buttons; the same on the page and on the
  * Overview tile (the user's choice of 2026-12-09; the tile's controls are `tctl`, above the tile's link). @param {any} s @param {boolean} tile */
+const TILE_PX = 170;
 function thermo(s, tile) {
   const d = s.decision || {};
-  return `<div class="hmain"><div class="hdialw">${stepBtn(s, -1, tile)}${dial(s, 210)}${stepBtn(s, 1, tile)}</div><div class="grow"><div class="hbig">${tempText(s)}</div>
-      <div class="muted">${esc(sub(s))}</div><div class="hstate ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch state unknown" : heating(s) ? `Heating${s.on_for_s ? ` for ${dur(s.on_for_s)}` : ""}` : "Heater off"}${d.reason ? ` · ${esc(d.reason)}` : ""}</div>
-      ${modeButtons(s, tile ? "big intile" : "big")}<div class="hint hmt">${s.mode === "on" && s.on_until ? `On until ${hm(s.on_until)}, then back to Auto` : `On lasts ${dur(s.settings.on_hold_s)}, then back to Auto`}</div></div></div>`;
+  const state = `<div class="hstate ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch state unknown" : heating(s) ? `Heating${s.on_for_s ? ` for ${dur(s.on_for_s)}` : ""}` : "Heater off"}${d.reason ? ` · ${esc(d.reason)}` : ""}</div>`;
+  // the tile is compact (the user's choice of 2026-12-09): the state centred on top, the dial with − and +, the mode buttons at the tiles' button height
+  if (tile) return `<div class="hmain htile">${state.replace('class="hstate', 'class="hstate htop')}<div class="hdialw">${stepBtn(s, -1, true)}${dial(s, TILE_PX)}${stepBtn(s, 1, true)}</div>${modeButtons(s, "intile")}</div>`;
+  return `<div class="hmain"><div class="hdialw">${stepBtn(s, -1)}${dial(s, 210)}${stepBtn(s, 1)}</div><div class="grow"><div class="hbig">${tempText(s)}</div>
+      <div class="muted">${esc(sub(s))}</div>${state}
+      ${modeButtons(s, "big")}<div class="hint hmt">${s.mode === "on" && s.on_until ? `On until ${hm(s.on_until)}, then back to Auto` : `On lasts ${dur(s.settings.on_hold_s)}, then back to Auto`}</div></div></div>`;
 }
 /** − or + beside the dial (the user's choice of 2026-12-09, mockup 2): 0.5 °C on the target of the period now (day or night).
  * @param {any} s @param {number} dir */
@@ -180,7 +184,7 @@ function stepTarget(dir) {
   if (v - st.hysteresis_c <= st.frost_c || v < 5) { D.toast(`Not below ${num(Math.max(5, st.frost_c + st.hysteresis_c + 0.5), 1)} °C: the frost guard is ${num(st.frost_c, 0)} °C`, true); return; }
   if (tgt) clearTimeout(tgt.timer);
   tgt = {key, v, timer: window.setTimeout(sendTarget, 1200)};
-  document.querySelectorAll(".hmain .dial").forEach(el => { el.outerHTML = dial(s, 210); });
+  document.querySelectorAll(".hmain .dial").forEach(el => { el.outerHTML = dial(s, el.closest(".htile") ? TILE_PX : 210); });
 }
 async function sendTarget() {
   if (!tgt) return;

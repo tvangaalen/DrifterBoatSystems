@@ -10,7 +10,7 @@ test("HVAC: the tile and the page send the mode; the page shows the thermostat, 
   const errors = await setUp(page, { posts });
   await open(page, "#overview", null);
   const tile = page.locator("#ovTiles .tile").filter({ has: page.locator("a[href='#hvac']") });
-  await expect(tile).toContainText("17.4 °C"); await expect(tile).toContainText("Heating"); await expect(tile).toContainText("Safety OK");
+  await expect(tile.locator(".hstate.htop")).toContainText("Heating for"); await expect(tile).not.toContainText("humidity"); await expect(tile).not.toContainText("On lasts"); await expect(tile).toContainText("Safety OK");
   await expect(tile.locator("[data-hmode=auto]")).toHaveAttribute("aria-pressed", "true");
   await expect(tile.locator(".hmain .dial")).toHaveCount(1); await expect(tile.locator("[data-hstep]")).toHaveCount(2);   // the same thermostat as the page
   await expect(tile.locator("h3")).toHaveText("Heater");
