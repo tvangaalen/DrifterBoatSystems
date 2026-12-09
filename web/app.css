@@ -661,10 +661,8 @@ details.repfold{margin:4px 16px 12px}details.repfold .mdreport{padding:0 0 4px} 
 .dial.heat .k.lit,.dial.heat .top{stroke:var(--dial-heat);fill:var(--dial-heat)}.dial.heat .top{stroke:none}
 .dial.stop .k.lit,.dial.stop .top{stroke:var(--dial-stop);fill:var(--dial-stop)}.dial.stop .top{stroke:none}
 .dial.off .big,.dial.none .big{fill:var(--dial-dim)}
-.htile{display:flex;gap:14px;align-items:center}.htile .line{margin-top:2px}
 .tile .hmode{margin-top:12px;position:relative;z-index:2}.hmode button{min-height:44px}.hmode.big button{min-height:56px;font-size:17px}
-.hmode button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
-.hmode.intile button[aria-pressed="true"]{background:var(--accent);color:var(--onaccent)}   /* the tile's active mode: the colour of the tile buttons that are on (Switch Inverter OFF) */
+.hmode button[aria-pressed="true"]{background:var(--accent);color:var(--onaccent)}   /* the active mode: the colour of the tile buttons that are on (Switch Inverter OFF), on the tile and the page */
 
 .hmain{display:flex;flex-wrap:wrap;justify-content:center;gap:18px;align-items:center}.hdialw{display:flex;align-items:center;gap:8px}.hstep{width:48px;height:48px;min-height:48px;border-radius:50%;padding:0;font-size:24px;flex:none}.hmain .grow{flex:1 1 250px;min-width:0}.hbig{font-size:34px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .hstate{margin:4px 0 12px;font-size:14px;font-weight:600}.hmt{margin-top:8px}

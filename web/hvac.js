@@ -58,8 +58,8 @@ function sub(s) {
   return parts.join(" · ");
 }
 /** @param {any} s @param {string} cls */
-const modeButtons = (s, cls) => `<div class="seg hmode ${cls}" role="group" aria-label="HVAC mode">${["off", "auto", "on"].map(k =>
-  `<button type="button" class="${cls === "intile" ? "tctl" : ""}" data-hmode="${k}" aria-pressed="${s.mode === k}">${k === "off" ? "Off" : k === "auto" ? "Auto" : "On"}</button>`).join("")}</div>`;
+const modeButtons = (s, cls) => `<div class="seg hmode ${cls}" role="group" aria-label="Heater mode">${["off", "auto", "on"].map(k =>
+  `<button type="button" class="${cls.includes("intile") ? "tctl" : ""}" data-hmode="${k}" aria-pressed="${s.mode === k}">${k === "off" ? "Off" : k === "auto" ? "Auto" : "On"}</button>`).join("")}</div>`;
 
 // ---- safety chips: anything red holds the switch OFF (the server decides; this only shows it); [class, text, the device's error]
 /** @param {any} s */
@@ -78,7 +78,7 @@ function chips(s) {
 const safeOk = s => s.configured && chips(s).every(c => c[0] === "ok");
 
 const m = {
-  id: "hvac", title: "HVAC", short: "HVAC", icon: "temp", every: 5000, background: 30000,
+  id: "hvac", title: "Heater", short: "Heater", icon: "temp", every: 5000, background: 30000,
   async load() {
     m.state.data = await D.api("hvac", "/api/status");
     if (D.visibleIs("hvac") && view === "hvac" && (histSpan !== span || Date.now() - histT > 30000)) {
@@ -100,13 +100,11 @@ const m = {
   enter() { view = "hvac"; },
   tile() {
     const s = m.state.data; if (!s) return `<div class="line">${esc(m.state.err.message)}</div>`;
-    return `<div class="htile">${dial(s, 96)}<div><div class="u-fs-22 big">${tempText(s)}</div><div class="line">${esc(sub(s))}</div>
-        <div class="line ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch unknown" : heating(s) ? "Heating" : "Heater off"}${s.on_for_s ? ` · on ${dur(s.on_for_s)}` : ""}</div></div></div>
-      ${modeButtons(s, "intile")}`;
+    return thermo(s, true);
   },
   mount(el) {
     el.innerHTML = `<div id="hDown"></div>
-      <div class="u-m-4-0-14 u-maxw-460 seg" id="hViews"><button type="button" data-hview="hvac">HVAC</button><button type="button" data-hview="settings">Settings</button></div>
+      <div class="u-m-4-0-14 u-maxw-460 seg" id="hViews"><button type="button" data-hview="hvac">Heater</button><button type="button" data-hview="settings">Settings</button></div>
       <div id="hBody"></div>`;
     el.addEventListener("click", onClick);
     el.addEventListener("input", e => { const t = /** @type {Element} */ (e.target);
@@ -136,9 +134,7 @@ const m = {
 function mainView(s) {
   const d = s.decision || {};
   return `<div class="grid g2l"><div class="stack">
-    <div class="card pad"><div class="hmain"><div class="hdialw">${stepBtn(s, -1)}${dial(s, 210)}${stepBtn(s, 1)}</div><div class="grow"><div class="hbig">${tempText(s)}</div>
-      <div class="muted">${esc(sub(s))}</div><div class="hstate ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch state unknown" : heating(s) ? `Heating${s.on_for_s ? ` for ${dur(s.on_for_s)}` : ""}` : "Heater off"}${d.reason ? ` · ${esc(d.reason)}` : ""}</div>
-      ${modeButtons(s, "big")}<div class="hint hmt">${s.mode === "on" && s.on_until ? `On until ${hm(s.on_until)}, then back to Auto` : `On lasts ${dur(s.settings.on_hold_s)}, then back to Auto`}</div></div></div></div>
+    <div class="card pad">${thermo(s, false)}</div>
     <div class="card pad" id="hDN"><div class="hhd"><b>Day and night</b><span class="muted">now: ${esc(d.period || "–")}</span></div><div id="hDNstrip">${strip(s.settings)}</div>
       ${dnRow("day_from", "Day from", s.settings.day_from)}${dnRow("night_from", "Night from", s.settings.night_from)}
       <div class="btns eq hmt" id="hDNbtns" hidden><button type="button" class="btn sec" id="hDNcancel">Cancel</button><button type="button" class="btn" id="hDNsave">Save times</button></div></div>
@@ -161,11 +157,19 @@ function strip(st) {
     ? esc(k === "d" ? `Day ${num(st.day_c, 1)} · ${st.day_from}–${st.night_from}` : `Night ${num(st.night_c, 1)}`) : ""}</div>`).join("")}</div>
     <div class="hticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>`;
 }
+/** The thermostat: the dial with − and +, the temperature, the state and the mode buttons; the same on the page and on the
+ * Overview tile (the user's choice of 2026-12-09; the tile's controls are `tctl`, above the tile's link). @param {any} s @param {boolean} tile */
+function thermo(s, tile) {
+  const d = s.decision || {};
+  return `<div class="hmain"><div class="hdialw">${stepBtn(s, -1, tile)}${dial(s, 210)}${stepBtn(s, 1, tile)}</div><div class="grow"><div class="hbig">${tempText(s)}</div>
+      <div class="muted">${esc(sub(s))}</div><div class="hstate ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch state unknown" : heating(s) ? `Heating${s.on_for_s ? ` for ${dur(s.on_for_s)}` : ""}` : "Heater off"}${d.reason ? ` · ${esc(d.reason)}` : ""}</div>
+      ${modeButtons(s, tile ? "big intile" : "big")}<div class="hint hmt">${s.mode === "on" && s.on_until ? `On until ${hm(s.on_until)}, then back to Auto` : `On lasts ${dur(s.settings.on_hold_s)}, then back to Auto`}</div></div></div>`;
+}
 /** − or + beside the dial (the user's choice of 2026-12-09, mockup 2): 0.5 °C on the target of the period now (day or night).
  * @param {any} s @param {number} dir */
-function stepBtn(s, dir) {
+function stepBtn(s, dir, tile = false) {
   const p = (s.decision || {}).period === "night" ? "night" : "day";
-  return `<button type="button" class="btn sec hstep" data-hstep="${dir}" aria-label="${dir < 0 ? "Lower" : "Raise"} the ${p} temperature">${dir < 0 ? "−" : "+"}</button>`;
+  return `<button type="button" class="btn sec hstep${tile ? " tctl" : ""}" data-hstep="${dir}" aria-label="${dir < 0 ? "Lower" : "Raise"} the ${p} temperature">${dir < 0 ? "−" : "+"}</button>`;
 }
 /** A − / + tap: the dial shows the new target at once; it is sent 1.2 s after the last tap, so a few taps are one save. @param {number} dir */
 function stepTarget(dir) {
@@ -176,7 +180,7 @@ function stepTarget(dir) {
   if (v - st.hysteresis_c <= st.frost_c || v < 5) { D.toast(`Not below ${num(Math.max(5, st.frost_c + st.hysteresis_c + 0.5), 1)} °C: the frost guard is ${num(st.frost_c, 0)} °C`, true); return; }
   if (tgt) clearTimeout(tgt.timer);
   tgt = {key, v, timer: window.setTimeout(sendTarget, 1200)};
-  document.querySelectorAll(".hmain .dial, .htile .dial").forEach(el => { el.outerHTML = dial(s, el.closest(".htile") ? 96 : 210); });
+  document.querySelectorAll(".hmain .dial").forEach(el => { el.outerHTML = dial(s, 210); });
 }
 async function sendTarget() {
   if (!tgt) return;
@@ -215,7 +219,7 @@ const isDay = (st, mm) => { const a = toMin(st.day_from), b = toMin(st.night_fro
 const smooth = p => p.map((q, i) => i ? ` C${((p[i - 1][0] + q[0]) / 2).toFixed(1)},${p[i - 1][1].toFixed(1)} ${((p[i - 1][0] + q[0]) / 2).toFixed(1)},${q[1].toFixed(1)} ${q[0].toFixed(1)},${q[1].toFixed(1)}` : `M${q[0].toFixed(1)},${q[1].toFixed(1)}`).join("");
 /** The Temperature chart (the user's choice of 2026-12-09, mockup 4 with the target band and humidity): the cabin temperature as a smooth
  * area, orange where the heater was on, the switch band (target ± hysteresis, from the current day/night settings) shaded, humidity
- * as a faint line on its own scale (right). A gap of more than 20 min in the samples breaks the line. @param {any} st */
+ * as a faint line on its own scale (right). A gap in the samples is bridged by the line (interpolated). @param {any} st */
 function chart(st) {
   const W = 400, H = 170, L = 30, R = 30, T = 8, B = 20;
   if (!hist || hist.range !== span) return `<svg class="hchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Temperature"></svg><div class="legend"><span>&nbsp;</span></div>`;
@@ -232,7 +236,7 @@ function chart(st) {
   const YH = (/** @type {number} */ v) => T + (H - T - B) * (1 - (v - hlo) / Math.max(1, hhi - hlo)), base = H - B;
   const every = span === "week" ? 3 : 1;                         // a week: every 15 min is plenty for the line
   /** @type {number[][][]} */ const runs = []; let prev = -1e12;
-  temps.forEach((x, i) => { if (i % every && i !== temps.length - 1) return; if (x[0] - prev > 1200) runs.push([]); runs[runs.length - 1].push(x); prev = x[0]; });
+  temps.forEach((x, i) => { if (i % every && i !== temps.length - 1) return; if (!runs.length) runs.push([]); runs[0].push(x); prev = x[0]; });   // one run: a gap in the samples is bridged (the user's choice of 2026-12-09)
   const area = runs.filter(r => r.length > 1).map(r => `${smooth(r.map(x => [X(x[0]), Y(x[1])]))} L${X(r[r.length - 1][0]).toFixed(1)},${base} L${X(r[0][0]).toFixed(1)},${base} Z`).join(" ");
   const line = runs.filter(r => r.length > 1).map(r => smooth(r.map(x => [X(x[0]), Y(x[1])]))).join(" ");
   const hline = runs.map(r => r.filter(x => x[2] != null)).filter(r => r.length > 1).map(r => smooth(r.map(x => [X(x[0]), YH(x[2])]))).join(" ");
@@ -370,7 +374,6 @@ async function onClick(e) {
   if (b.dataset.hview) { const was = view; view = b.dataset.hview; if (view === "settings" && was !== view) $("hBody").innerHTML = ""; m.render(); if (was !== view) { window.scrollTo(0, 0); D.poll(m, true); } return; }
   if (b.dataset.hspan) { span = b.dataset.hspan; m.render(); D.poll(m, true); return; }
   if (b.id === "hDNsave") { saveDN(); return; }
-  if (b.dataset.hstep) { stepTarget(+b.dataset.hstep); return; }
   if (b.id === "hDNcancel") { dn = null; b.blur(); m.render(); return; }
   if (b.dataset.ntest) {
     const ch = D.notifyChoice("hn-", b.dataset.ntest);
@@ -382,5 +385,9 @@ document.addEventListener("click", e => {
   const b = /** @type {HTMLButtonElement | null} */ (/** @type {Element} */ (e.target).closest("[data-hmode]")); if (!b) return;
   const want = b.dataset.hmode, s = m.state.data; if (!s || s.mode === want && want !== "on") return;
   D.run(m, b, () => D.api("hvac", "/api/mode", {mode: want}), want === "on" ? `On for ${dur(s.settings.on_hold_s)}` : `Mode ${want === "off" ? "Off" : "Auto"}`).catch(() => {});
+});
+// − and +, on the Overview tile and on the page (the tile may be shown before the page is built)
+document.addEventListener("click", e => {
+  const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-hstep]")); if (b) stepTarget(+(b.dataset.hstep || 0));
 });
 D.register(m);

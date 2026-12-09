@@ -12,6 +12,8 @@ test("HVAC: the tile and the page send the mode; the page shows the thermostat, 
   const tile = page.locator("#ovTiles .tile").filter({ has: page.locator("a[href='#hvac']") });
   await expect(tile).toContainText("17.4 °C"); await expect(tile).toContainText("Heating"); await expect(tile).toContainText("Safety OK");
   await expect(tile.locator("[data-hmode=auto]")).toHaveAttribute("aria-pressed", "true");
+  await expect(tile.locator(".hmain .dial")).toHaveCount(1); await expect(tile.locator("[data-hstep]")).toHaveCount(2);   // the same thermostat as the page
+  await expect(tile.locator("h3")).toHaveText("Heater");
   await tile.locator("[data-hmode=off]").click();
   await expect.poll(() => posts.map(p => [p.url, (p.body as any).mode])).toEqual([["/api/hvac/api/mode", "off"]]);
   await expect(page).toHaveURL(/#overview/);                          // the button, not the link under it
@@ -25,7 +27,7 @@ test("HVAC: the tile and the page send the mode; the page shows the thermostat, 
   await expect(page.locator("#hLogFold")).not.toHaveAttribute("open", "");    // the log is folded by default
   await page.locator("[data-hspan=week]").click();
   await expect(page.locator(".hchart text", { hasText: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/ })).toHaveCount(7);
-  await page.locator(".hmode.big [data-hmode=on]").click();
+  await page.locator("#hBody .hmode.big [data-hmode=on]").click();
   await expect.poll(() => posts.at(-1)?.body).toEqual({ mode: "on" });
   expect(errors).toEqual([]);
 });
@@ -133,5 +135,16 @@ test("HVAC: − and + beside the dial change the target of the period now in 0.5
   await page.locator("[data-hstep='-1']").click();
   await expect.poll(() => posts.length).toBe(2);
   expect(posts[1].body).toEqual({ day_c: 19.5 });             // the fixture still says 20: one step down from there
+  expect(errors).toEqual([]);
+});
+
+test("Heater: − on the Overview tile changes the target without opening the page", async ({ page }) => {
+  const posts: Posted[] = [];
+  const errors = await setUp(page, { posts });
+  await open(page, "#overview", null);
+  const tile = page.locator("#ovTiles .tile").filter({ has: page.locator("a[href='#hvac']") });
+  await tile.locator("[data-hstep='-1']").click();
+  await expect.poll(() => posts.map(p => p.body)).toEqual([{ day_c: 19.5 }]);
+  await expect(page).toHaveURL(/#overview/);
   expect(errors).toEqual([]);
 });
