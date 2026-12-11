@@ -85,6 +85,8 @@
 - Heater tile: compact (state centred on top, smaller dial, mode buttons at the tiles' height; no temperature text,
   humidity or On lasts hint)
 - Heater tile: the mode buttons under each other on the right of the dial (less height)
+- Washer tile: one button that follows the washer (Power on & start, Start now, Pause, Resume); washer POST /api/power-
+  start
 
 ## 1.4
 
