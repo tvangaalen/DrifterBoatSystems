@@ -327,6 +327,7 @@ class Washer:
         if path == "/api/power/on": self.d["power"] = True
         elif path == "/api/power/off": self.d.update(power=False, status=0)
         elif path == "/api/start": self.d.update(status=7, locked=True)
+        elif path == "/api/power-start": self.d.update(power=True, status=7, locked=True)
         elif path == "/api/pause": self.d.update(status=26)
         elif p[2] == "program": self.d.update(mode=int(p[3]), spin=self.SPIN.get(int(p[3]), 700))
         elif p[2] == "temperature": self.d["temperature"] = int(p[3])

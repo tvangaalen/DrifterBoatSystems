@@ -66,7 +66,7 @@ ROUTES = {
         ("GET", r"/api/(status|schedule|start-check)"),
         ("GET", r"/api/diagnostics"),   # ?recheck=1 re-reads the config and re-runs the startup checks
         ("GET", r"/diagnostics/export"),
-        ("POST", r"/api/(power/on|power/off|start|pause|schedule|schedule/cancel)"),
+        ("POST", r"/api/(power/on|power/off|power-start|start|pause|schedule|schedule/cancel)"),   # power-start: the Overview tile's one button
         ("POST", r"/api/(program|temperature|spin|rinses)/\d{1,3}"),
     ],
     "enginelog": [  # Engine log: diesel fuel and maintenance

@@ -70,6 +70,7 @@ class GatewayTest(unittest.TestCase):
         self.assertEqual(self.post("/api/power/api/notifications", {"float_notification": False})[0], 200)
         self.assertEqual(self.post("/api/guard/api/camera", {"armed": True})[0], 200)            # BoatGuard's arm/disarm by hand
         self.assertEqual(self.post("/api/guard/api/camera/x", {"armed": True})[0], 404)
+        self.assertEqual(self.post("/api/washer/api/power-start")[0], 200)                         # the washer tile's Power on & start
         self.assertEqual(self.post("/api/power/api/notifications/test", {"event": "float"})[0], 200)
         self.assertEqual(self.post("/api/power/api/shore-auto", {"on": True, "mode": "generator"})[0], 200)   # automatic mode at shore power
         self.assertEqual(self.req("GET", "/api/power/api/shore-auto")[0], 200)

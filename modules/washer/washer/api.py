@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, Response
 
 from common.service import contract
 from washer import EXPECTED_MODEL, VERSION, config
-from washer.device import MODE_MAP, RINSE_VALUES, RUNNING, SPIN_VALUES, TEMPERATURE_VALUES, Washer
+from washer.device import IDLE, MODE_MAP, RINSE_VALUES, RUNNING, SPIN_VALUES, TEMPERATURE_VALUES, Washer
 from washer.diagnostics import Diagnostics, summary
 from washer.events import Events
 from washer.schedule import Scheduler, now_local
@@ -119,6 +119,33 @@ def create_app(c: Controller, token: str | None = None) -> FastAPI:
             s = sch.public()
             if s and s.get("status") in ("pending", "starting"): sch.cancel("Cancelled by manual Start")
             w.action(2, 1); ev.log("START / RESUME"); return {"ok": True}
+        except Exception as e: return failed(request, e)
+
+    @app.post("/api/power-start")
+    def power_start(request: Request):
+        """The Overview tile's one button (the user's choice of 2026-12-09): switch on if off, wait until on (8 s), then
+        start the program the washer showed before; refused (409) with a fault or an open door, or when not idle."""
+        try:
+            before = w.read_all(); state = before
+            if before.get("power") is not True:
+                w.set_property(2, 1, True); ev.log("POWER ON", "Power on & start")
+                deadline = c.monotonic() + 8.0
+                while True:
+                    c.sleep(0.5); state = w.read_all()
+                    if state.get("power") is True: break
+                    if c.monotonic() >= deadline: return JSONResponse({"ok": False, "error": "The washer did not switch on"}, status_code=504)
+            fault, status = int(state.get("fault") or 0), int(state.get("status") or 0)
+            if fault == 3: return JSONResponse({"ok": False, "error": "Close the door, then press Start now"}, status_code=409)
+            if fault != 0 or status == 27: return JSONResponse({"ok": False, "error": f"Washer fault {fault or status}"}, status_code=409)
+            if status not in IDLE: return JSONResponse({"ok": False, "error": f"The washer is not ready (status {status})"}, status_code=409)
+            prog = before.get("mode")
+            if prog in MODE_MAP and state.get("mode") != prog:     # it came on with another program: put back the one shown
+                sch._apply_config({"program": prog, "temperature": before.get("temperature") if before.get("temperature") is not None else state.get("temperature"),
+                                   "rinses": before.get("rinses") if before.get("rinses") is not None else state.get("rinses")})
+            s = sch.public()
+            if s and s.get("status") in ("pending", "starting"): sch.cancel("Cancelled by manual Start")
+            w.action(2, 1); ev.log("START", f"Power on & start · {MODE_MAP.get(prog, state.get('mode_text') or '')}")
+            return {"ok": True, "program": MODE_MAP.get(prog) or state.get("mode_text")}
         except Exception as e: return failed(request, e)
 
     @app.post("/api/pause")

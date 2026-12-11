@@ -51,7 +51,8 @@ const m = {
     return `<div class="tile-row"><div><div class="u-fs-22 big">${esc(s.text)}${act && d.left_time != null ? ` <small>· ${d.left_time} min left</small>` : ""}</div>
       <div class="line">${esc(d.mode_text || "")}${sc && sc.status === "pending" ? ` · starts ${hm(sc.start_at)}` : ""}</div></div></div>
       <div class="minis"><div class="mini"><div class="l">Temperature</div><div class="n">${d.temperature == null ? "–" : d.temperature === 0 ? "Cold" : d.temperature + " °C"}</div></div>
-      <div class="mini"><div class="l">Spin</div><div class="n">${d.spin ?? "–"}</div></div><div class="mini"><div class="l">Ready at</div><div class="n">${act && d.left_time != null ? hm(Date.now() + d.left_time * 60000) : "–"}</div></div></div>`;
+      <div class="mini"><div class="l">Spin</div><div class="n">${d.spin ?? "–"}</div></div><div class="mini"><div class="l">Ready at</div><div class="n">${act && d.left_time != null ? hm(Date.now() + d.left_time * 60000) : "–"}</div></div></div>
+      ${tileButton(d)}`;
   },
   mount(el) {
     el.innerHTML = `<div id="wDown"></div>
@@ -239,4 +240,29 @@ async function schedule(e) {
   catch (x) { schedMsg("Schedule failed: " + x.message, true); }
   finally { pending = false; D.poll(m, true); }
 }
+// The Overview tile's one button that follows the washer (the user's choice of mockup 9, 2026-12-09): off -> Power on & start,
+// ready -> Start now (both /api/power-start: on, wait, the program shown before, start), washing -> Pause, paused -> Resume.
+/** @param {any} d */
+function tileAction(d) {
+  const st = Number(d.status), fault = Number(d.fault);
+  if (fault === 3) return null;                                  // an open door: the status says "Close the door"
+  if (fault !== 0 || st === 27) return null;
+  if (d.power !== true) return {act: "power-start", text: "Power on & start", ic: "washer"};
+  if (ACTIVE.includes(st)) return {act: "pause", text: "Pause", ic: ""};
+  if (st === 26) return {act: "start", text: "Resume", ic: "washer"};
+  if ([0, 1, 17].includes(st)) return {act: "power-start", text: "Start now", ic: "washer"};
+  return null;
+}
+/** @param {any} d */
+function tileButton(d) {
+  const a = tileAction(d); if (!a) return "";
+  return `<button class="tctl tbtn btn sec" type="button" id="ovWash" data-act="${a.act}">${a.ic ? icon(a.ic) : ""} ${a.text}</button>`;
+}
+document.addEventListener("click", e => {
+  const b = /** @type {HTMLButtonElement | null} */ (/** @type {Element} */ (e.target).closest("#ovWash")); if (!b) return;
+  const act = b.dataset.act, d = m.state.data; if (!act || !d) return;
+  const prog = d.mode_text || "the program";
+  const ok = act === "pause" ? "Paused" : act === "start" ? "Resumed" : `Started: ${prog}`;
+  D.run(m, b, () => D.api("washer", `/api/${act}`, {}, act === "power-start" ? {timeout: 30000} : undefined), ok).catch(() => {});
+});
 D.register(m);

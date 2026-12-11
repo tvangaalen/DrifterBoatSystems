@@ -97,6 +97,22 @@ class ApiContract:
         code, j = self.get("/api/start-check"); self.assertEqual((code, j["status"]), (200, 7))
         self.assertEqual(self.post("/api/pause"), (200, {"ok": True})); self.assertEqual(self.fake.sent[-1], ("action", (2, 2)))
 
+    def test_power_start(self):
+        self.fake.state.update(power=False, mode=13, temperature=40, rinses=3)
+        real = self.fake.send
+        def send(method, params):                         # this washer comes on with its default program
+            r = real(method, params)
+            if method == "set_properties" and params[0]["piid"] == 1 and params[0]["value"] is True: self.fake.state.update(mode=36, temperature=30, rinses=2)
+            return r
+        self.fake.send = send
+        self.assertEqual(self.post("/api/power-start"), (200, {"ok": True, "program": "Underwear"}))
+        self.assertEqual((self.fake.state["power"], self.fake.state["mode"], self.fake.state["temperature"], self.fake.state["status"]), (True, 13, 40, 7))
+        self.assertEqual(self.fake.sent[-1], ("action", (2, 1)))
+        self.fake.state.update(status=7); n = len(self.fake.sent)
+        self.assertEqual(self.post("/api/power-start")[0], 409); self.assertNotIn(("action", (2, 1)), self.fake.sent[n:])   # already washing
+        self.fake.state.update(status=1, fault=3)
+        code, j = self.post("/api/power-start"); self.assertEqual((code, j["error"]), (409, "Close the door, then press Start now"))
+
     # ---- the schedule
     def test_schedule_finish_and_start_modes(self):
         code, j = self.post("/api/schedule", {"mode": "finish", "time": "18:00"})
