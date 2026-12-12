@@ -8,6 +8,8 @@ const EV = {safety: ["Safety stop", "Sensor silent, too warm, maximum on time or
 const MIN = ["min_off_s", "stale_s", "max_on_s", "rest_s", "on_hold_s"];       // kept in seconds, shown in minutes
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 let view = "hvac", span = "today", hist = null, histT = 0, histSpan = "", logOpen = false, setDirty = false;
+/** Energy use: its own period and history (kWh per hour or day) */
+let espan = "today", ehist = null, ehistT = 0, ehistSpan = "";
 /** @type {{day_from: string, night_from: string} | null} the Day and night sliders' times while moved and not yet saved */
 let dn = null;
 /** @type {{key: string, v: number, timer: number} | null} a target changed with − / + and not yet sent (sent 1.2 s after the last tap) */
@@ -90,6 +92,9 @@ const m = {
     if (D.visibleIs("hvac") && view === "hvac" && (histSpan !== span || Date.now() - histT > 30000)) {
       try { hist = await D.api("hvac", `/api/history?range=${span}`); histT = Date.now(); histSpan = span; } catch (e) {}
     }
+    if (D.visibleIs("hvac") && view === "hvac" && (ehistSpan !== espan || Date.now() - ehistT > 30000)) {
+      try { ehist = await D.api("hvac", `/api/history?range=${espan}`); ehistT = Date.now(); ehistSpan = espan; } catch (e) {}
+    }
   },
   badge() {
     const s = m.state.data; if (!s) return null;
@@ -143,6 +148,7 @@ function mainView(s) {
   const d = s.decision || {};
   return `<div class="grid g2l"><div class="stack">
     <div class="card pad"><div class="hhd"><b>${icon("temp")} Heater</b>${m.tag()}</div>${thermo(s)}</div>
+    <div class="card pad" id="hEnergy">${energy(s)}</div>
     <div class="card pad" id="hDN"><div class="hhd"><b>Day and night</b><span class="muted">now: ${esc(d.period || "–")}</span></div>${dnBar(s.settings)}
       <div class="btns eq hmt" id="hDNbtns" hidden><button type="button" class="btn sec" id="hDNcancel">Cancel</button><button type="button" class="btn" id="hDNsave">Save times</button></div></div>
     <div class="card pad"><div class="hhd"><b>Temperature</b><span class="muted">${hist && hist.range === span ? `${dur(hist.on_s)} · ${hist.switch_ons} time${hist.switch_ons === 1 ? "" : "s"}` : ""}</span></div>
@@ -294,6 +300,35 @@ function chart(st) {
     ${temps.length ? "" : `<text x="${W / 2}" y="${B1 / 2}" text-anchor="middle">No temperatures in this period</text>`}</svg>
     <div class="legend hleg"><span><i class="tl"></i>Temperature</span><span><i class="ton"></i>Heater on</span><span><i class="tb"></i>Switch band</span>${hum.length ? `<span><i class="th"></i>Humidity</span>` : ""}</div>`;
 }
+/** Energy use (the user's choice of mockup 1, 2026-12-12): the switch's power now, large, with its voltage and current; kWh
+ * today, yesterday and the last 7 days; then kWh per hour (Today, Yesterday) or per day (7 days) as bars. The server adds the
+ * power up (Wh per hour); the page only draws it. @param {any} s */
+function energy(s) {
+  const sw = s.switch || {}, e = s.energy || {}, on = sw.on === true, kwh = (/** @type {number} */ v) => `${num(v, 2)}<small>kWh</small>`;
+  const sub = [sw.voltage_v != null ? `${num(sw.voltage_v, 1)} V` : "", sw.current_a != null ? `${num(sw.current_a, 1)} A` : ""].filter(Boolean).join(" · ");
+  const tot = ehist && ehist.range === espan ? ehist.kwh.reduce((/** @type {number} */ a, /** @type {number} */ b) => a + b, 0) : null;
+  return `<div class="hhd"><b>${icon("plug")} Energy use</b><span class="badge ${on ? "warn" : ""}">${sw.on == null ? "Unknown" : on ? "On" : "Off"}</span></div>
+    <div class="hepow"><span class="num">${sw.power_w == null ? "–" : num(sw.power_w, 0)}</span><small>W</small></div><div class="muted">${sub || "&nbsp;"}</div>
+    <div class="stats hest"><div class="stat"><div class="l">Today</div><div class="n num">${kwh(e.today_kwh)}</div></div>
+      <div class="stat"><div class="l">Yesterday</div><div class="n num">${kwh(e.yesterday_kwh)}</div></div><div class="stat"><div class="l">7 days</div><div class="n num">${kwh(e.week_kwh)}</div></div></div>
+    <div class="muted">${tot == null ? "&nbsp;" : `kWh per ${espan === "week" ? "day" : "hour"} · ${espan === "today" ? "today" : espan === "yesterday" ? "yesterday" : "7 days"} ${num(tot, 2)} kWh`}</div>
+    ${bars()}<div class="seg hmt" id="hESpan">${[["today", "Today"], ["yesterday", "Yesterday"], ["week", "7 days"]].map(([k, t]) => `<button type="button" data-hespan="${k}" aria-pressed="${espan === k}">${t}</button>`).join("")}</div>`;
+}
+/** kWh per hour or per day as bars; today only up to the hour now, the week with today highlighted. */
+function bars() {
+  const W = 400, H = 120, L = 34, R = 6, T = 8, B = 100;
+  if (!ehist || ehist.range !== espan) return `<svg class="hchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Energy use"></svg>`;
+  const v = /** @type {number[]} */ (ehist.kwh), n = v.length, week = espan === "week", nowT = s0now();
+  const max = Math.max(0.5, ...v) * 1.1, step = [0.25, 0.5, 1, 2, 5, 10].find(x => max / x <= 5) || 20, dec = step < 0.5 ? 2 : step < 1 ? 1 : 0;
+  const Y = (/** @type {number} */ x) => T + (B - T) * (1 - x / max), bw = (W - L - R) / n;
+  let g = "";
+  for (let x = 0; x <= max + 1e-9; x += step) g += `<line class="g" x1="${L}" x2="${W - R}" y1="${Y(x).toFixed(1)}" y2="${Y(x).toFixed(1)}"/><text x="${L - 4}" y="${(Y(x) + 4).toFixed(1)}" text-anchor="end">${num(x, dec)}</text>`;
+  const b = v.map((k, i) => { const t = ehist.start + i * ehist.step; if (t > nowT || !k) return "";
+    return `<rect class="hebar${week && i !== n - 1 ? " dim" : ""}" x="${(L + i * bw + bw * 0.15).toFixed(1)}" y="${Y(k).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${Math.max(1, B - Y(k)).toFixed(1)}" rx="2"><title>${week ? WD[new Date(t * 1000).getDay()] : hm(t)} ${num(k, 2)} kWh</title></rect>`; }).join("");
+  const lab = v.map((_, i) => week ? WD[new Date((ehist.start + i * 86400) * 1000).getDay()] : i % 6 ? "" : String(i).padStart(2, "0"))
+    .map((t, i) => t ? `<text x="${(L + (i + 0.5) * bw).toFixed(1)}" y="${H - 5}" text-anchor="middle">${t}</text>` : "").join("");
+  return `<svg class="hchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Energy use in kWh per ${week ? "day" : "hour"}">${g}${b}${lab}</svg>`;
+}
 const s0now = () => (m.state.data && m.state.data.now) || Date.now() / 1000;
 /** @param {[number, string][]} log */
 function logRows(log) {
@@ -356,6 +391,7 @@ function devForm(s, n, title) {
     ${f("key", "Local key", `<input class="field hdevf" type="password" id="hd_${n}_key" autocomplete="new-password" placeholder="${d.key ? `saved ${esc(d.key)}` : "not set"}">`)}
     ${f("version", "Protocol", sel("version", ["3.1", "3.3", "3.4", "3.5"], d.version))}
     ${n === "switch" ? f("switch_dp", "Switch data point", txt("switch_dp", d.switch_dp, 'inputmode="numeric"'))
+      + f("power_dp", "Power data point", txt("power_dp", d.power_dp, 'inputmode="numeric"')) + f("power_scale", "Power divided by", sel("power_scale", [1, 10, 100], d.power_scale))
       : f("temp_dp", "Temperature data point", txt("temp_dp", d.temp_dp, 'inputmode="numeric"')) + f("temp_scale", "Temperature divided by", sel("temp_scale", [1, 10, 100], d.temp_scale))
         + f("hum_dp", "Humidity data point", txt("hum_dp", d.hum_dp, 'inputmode="numeric"'))}
     <div class="row"><span class="hint"></span><button class="btn" type="submit">Save ${title.toLowerCase()}</button></div>
@@ -400,7 +436,7 @@ async function saveDevice(n) {
   const v = (/** @type {string} */ k) => { const el = /** @type {HTMLInputElement | null} */ ($(`hd_${n}_${k}`)); return el ? el.value.trim() : undefined; };
   /** @type {Record<string, any>} */
   const body = {ip: v("ip"), id: v("id"), key: v("key"), version: v("version")};
-  if (n === "switch") body.switch_dp = v("switch_dp"); else { body.temp_dp = v("temp_dp"); body.temp_scale = +v("temp_scale"); body.hum_dp = v("hum_dp"); }
+  if (n === "switch") { body.switch_dp = v("switch_dp"); body.power_dp = v("power_dp"); body.power_scale = +v("power_scale"); } else { body.temp_dp = v("temp_dp"); body.temp_scale = +v("temp_scale"); body.hum_dp = v("hum_dp"); }
   const btn = /** @type {HTMLButtonElement} */ (document.querySelector(`form[data-dev="${n}"] button[type=submit]`));
   try { await D.run(m, btn, () => D.api("hvac", `/api/devices/${n}`, body), "Device saved"); $("hBody").innerHTML = ""; } catch (e) {}
 }
@@ -412,6 +448,7 @@ async function onClick(e) {
   if (!b) return;
   if (b.dataset.hview) { const was = view; view = b.dataset.hview; if (view === "settings" && was !== view) $("hBody").innerHTML = ""; m.render(); if (was !== view) { window.scrollTo(0, 0); D.poll(m, true); } return; }
   if (b.dataset.hspan) { span = b.dataset.hspan; m.render(); D.poll(m, true); return; }
+  if (b.dataset.hespan) { espan = b.dataset.hespan; m.render(); D.poll(m, true); return; }
   if (b.id === "hDNsave") { saveDN(); return; }
   if (b.id === "hDNcancel") { dn = null; b.blur(); m.render(); return; }
   if (b.dataset.ntest) {

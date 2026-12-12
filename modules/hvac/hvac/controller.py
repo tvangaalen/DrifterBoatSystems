@@ -4,6 +4,8 @@
 - A safety stop (no fresh reading, too warm, the maximum on time) and a switch that has not answered for
   SWITCH_SILENT_S are pushed once per episode; the frost guard switching on is pushed once per episode.
 - The switch's state is followed even when someone uses the Tuya app: the times on/off count from what it really did.
+- The switch's own power reading (the same read, no extra traffic) is shown and added up into Wh per hour: power x the
+  time since the previous read, only when that read is at most METER_GAP_S old (a gap is not guessed).
 - Never without both devices set up: until then nothing is sent and nothing is pushed.
 """
 from __future__ import annotations
@@ -18,8 +20,27 @@ from hvac.thermostat import decide
 
 TICK_S = 10
 SWITCH_SILENT_S = 300
+METER_GAP_S = 60
 EMERGENCY_RETRY_S, EMERGENCY_EXPIRE_S = 60, 3600
 log = logging.getLogger("hvac")
+
+
+def hour_start(t: float) -> float:
+    return datetime.fromtimestamp(t).replace(minute=0, second=0, microsecond=0).timestamp()
+
+
+def _num(x) -> float | None:
+    return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+
+
+def meter(dev: dict, dps: dict) -> dict:
+    """The switch's power (W), current (A) and voltage (V) from its data points; None where it has none."""
+    p, a, v = (_num(dps.get(dev.get(k) or "")) for k in ("power_dp", "current_dp", "volt_dp"))
+    return {"power_w": None if p is None else round(p / (dev.get("power_scale") or 10), 1),
+            "current_a": None if a is None else round(a / 1000, 3), "voltage_v": None if v is None else round(v / 10, 1)}
+
+
+NO_METER = {"power_w": None, "current_a": None, "voltage_v": None}
 
 
 def local_minute(t: float) -> int:
@@ -66,7 +87,8 @@ class Controller:
         self.shore_state = {"connected": None, "read_at": None, "error": None}
         self.lock = threading.RLock(); self.wake = threading.Event(); self.stop = threading.Event()
         self.sensor = {"temp": None, "humidity": None, "read_at": None, "error": None}
-        self.switch = {"on": None, "read_at": None, "error": None, "since_error": None}
+        self.switch = {"on": None, "read_at": None, "error": None, "since_error": None, **NO_METER}
+        self.last_power: tuple[float, float] | None = None
         self.decision = None; self.pushed: set[str] = set(); self.last_tick = None
         st = store.state()
         if st["mode"] == "on" and st["on_until"] and clock() >= st["on_until"]: store.update_state(mode="auto", on_until=None)
@@ -140,13 +162,21 @@ class Controller:
     def _read_switch(self, now: float) -> bool | None:
         dev = self.store.device("switch")
         try:
-            v = self.io.read(dev).get(dev["switch_dp"])
+            dps = self.io.read(dev); v = dps.get(dev["switch_dp"])
             if not isinstance(v, bool): raise tuya_io.TuyaError(f"no switch state in data point {dev['switch_dp']}")
-            self.switch = {"on": v, "read_at": now, "error": None, "since_error": None}
+            self.switch = {"on": v, "read_at": now, "error": None, "since_error": None, **meter(dev, dps)}
+            self._count(now, self.switch["power_w"])
             return v
         except tuya_io.TuyaError as e:
-            self.switch = {**self.switch, "on": None, "error": str(e), "since_error": self.switch.get("since_error") or now}
+            self.switch = {**self.switch, "on": None, "error": str(e), "since_error": self.switch.get("since_error") or now, **NO_METER}
+            self.last_power = None
             return None
+
+    def _count(self, now: float, w: float | None) -> None:
+        """Add the energy since the previous power reading (its power for the time between) to this hour."""
+        last = self.last_power
+        self.last_power = None if w is None else (now, w)
+        if last and 0 < now - last[0] <= METER_GAP_S and last[1] > 0: self.store.add_energy(now, hour_start(now), last[1] * (now - last[0]) / 3600)
 
     def _follow(self, now: float, is_on: bool, st: dict) -> dict:
         """Keep on_since/off_since to what the switch really did (also when switched in the Tuya app)."""
@@ -166,7 +196,7 @@ class Controller:
             log.error("could not switch %s: %s", "on" if on else "off", e); self._event(now, f"Switch {'on' if on else 'off'} failed: {e}"); return
         if got is not on:
             log.error("switch %s not confirmed (reads %r)", "on" if on else "off", got); self._event(now, f"Switch {'on' if on else 'off'} not confirmed"); return
-        self.switch = {"on": on, "read_at": now, "error": None, "since_error": None}
+        self.switch = {**self.switch, "on": on, "read_at": now, "error": None, "since_error": None}
         self.store.add_switch(now, on)
         self.store.update_state(**({"on_since": now, "off_since": None} if on else {"on_since": None, "off_since": now}))
         self._event(now, f"{'On' if on else 'Off'}: {reason}")
@@ -209,13 +239,20 @@ class Controller:
             return {"now": now, "mode": st["mode"], "on_until": st["on_until"], "rest_until": st["rest_until"] if st["rest_until"] and st["rest_until"] > now else None,
                     "sensor": dict(self.sensor), "switch": {k: v for k, v in self.switch.items()}, "on_for_s": on_for, "configured": self.configured(),
                     "decision": None if d is None else {"on": d.on, "reason": d.reason, "safety": d.safety, "frost": d.frost, "period": d.period, "target": d.target, "hold": d.hold},
-                    "shore": dict(self.shore_state),
+                    "shore": dict(self.shore_state), "energy": self._totals(now),
                     "settings": s, "limits": {k: [lo, hi] for k, (_n, lo, hi, _w) in LIMITS.items()}, "devices": self.store.devices_masked(), "notify": self.store.notify(), "events": EVENTS,
                     "notifications": bool(self.notifier and self.notifier.configured), "last_tick": self.last_tick,
                     "log": self.store.history()["events"][-60:][::-1]}
 
+    def _totals(self, now: float) -> dict:
+        """kWh today, yesterday and the last 7 days (today included), from the hourly Wh."""
+        mid = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        E = self.store.history()["energy"]
+        k = lambda a, b: round(sum(wh for t, wh in E if a <= t < b) / 1000, 3)
+        return {"today_kwh": k(mid, mid + 86400), "yesterday_kwh": k(mid - 86400, mid), "week_kwh": k(mid - 6 * 86400, mid + 86400)}
+
     def history(self, span: str) -> dict:
-        """Minutes on per hour (today, yesterday) or per day (week), the temperatures and the times the heater was on ([from, to])."""
+        """Minutes on and kWh per hour (today, yesterday) or per day (week), the temperatures and the times the heater was on ([from, to])."""
         now = self.clock(); h = self.store.history(); S = h["switch"]
         mid = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         if span == "today": start, step, n = mid, 3600, 24
@@ -232,5 +269,8 @@ class Controller:
             while a < b:
                 k = int((a - start) // step); edge = min(b, start + (k + 1) * step); on_s[k] += edge - a; a = edge
         temps = [x for x in h["temps"] if start <= x[0] < end]
-        return {"range": span, "start": start, "step": step, "minutes": [round(x / 60) for x in on_s], "on_s": round(sum(on_s)),
+        kwh = [0.0] * n
+        for t, wh in h["energy"]:
+            if start <= t < end: kwh[int((t - start) // step)] += wh / 1000
+        return {"kwh": [round(x, 3) for x in kwh], "range": span, "start": start, "step": step, "minutes": [round(x / 60) for x in on_s], "on_s": round(sum(on_s)),
                 "switch_ons": switches, "temps": temps, "on": spans}

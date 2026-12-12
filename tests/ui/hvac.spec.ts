@@ -25,10 +25,14 @@ test("HVAC: the tile and the page send the mode; the page shows the thermostat, 
   await expect(page.locator(".hchart .tl")).toHaveCount(1); await expect(page.locator(".hchart .tb")).toHaveCount(1);
   await expect(page.locator(".hchart .th")).toHaveCount(1); await expect(page.locator(".hchart rect.ton")).not.toHaveCount(0);   // the heater-on ribbon between the panels
   await expect(page.locator(".hleg")).toHaveText(/Temperature.*Heater on.*Switch band.*Humidity/);
+  await expect(page.locator("#hEnergy .hepow .num")).toHaveText(/^\d+$/); await expect(page.locator("#hEnergy .hest .stat")).toHaveCount(3);   // Energy use: power now, kWh today / yesterday / 7 days
+  await expect(page.locator("#hEnergy rect.hebar")).not.toHaveCount(0);
+  await page.locator("[data-hespan=week]").click();
+  await expect(page.locator("#hEnergy rect.hebar")).toHaveCount(7); await expect(page.locator("#hEnergy rect.hebar:not(.dim)")).toHaveCount(1);   // today highlighted
   await expect(page.locator(".hchips .chip.bad")).toHaveCount(0);
   await expect(page.locator("#hLogFold")).not.toHaveAttribute("open", "");    // the log is folded by default
   await page.locator("[data-hspan=week]").click();
-  await expect(page.locator(".hchart text", { hasText: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/ })).toHaveCount(7);
+  await expect(page.locator(".card:not(#hEnergy) .hchart text", { hasText: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/ })).toHaveCount(7);
   await page.locator("#hBody [data-hmode=on]").click();
   await expect.poll(() => posts.at(-1)?.body).toEqual({ mode: "on" });
   expect(errors).toEqual([]);

@@ -355,7 +355,7 @@ class HVAC:
 
         class IO:
             from hvac.tuya import TuyaError
-            def read(self, dev): return {"1": mock.on, "9": 0} if dev.get("switch_dp") else {"1": round(mock.temp * 10), "2": 54, "4": "high"}
+            def read(self, dev): return {"1": mock.on, "9": 0, "18": 7810 if mock.on else 0, "19": 18390 if mock.on else 0, "20": 2357} if dev.get("switch_dp") else {"1": round(mock.temp * 10), "2": 54, "4": "high"}
             def set_switch(self, dev, on): mock.on = on
 
         class Push:
@@ -374,6 +374,15 @@ class HVAC:
             t = day0 + k * 300; on = any(S[i][1] and S[i][0] <= t < S[i + 1][0] for i in range(len(S) - 1))
             c = min(22.0, c + 0.32) if on else max(15.5, c - 0.05 - 0.02 * (c - 16))
             store._hist["temps"].append([round(t), round(c + 0.05 * math.sin(t / 900), 2), round(60 - 2.5 * (c - 16) + 2 * math.sin(t / 7200))])
+        E = store._hist["energy"]                            # the heater's energy per hour from those on times, at 1.84 kW
+        for i in range(len(S) - 1):
+            if not S[i][1]: continue
+            a = S[i][0]
+            while a < S[i + 1][0]:
+                h = datetime.fromtimestamp(a).replace(minute=0, second=0, microsecond=0).timestamp(); b = min(S[i + 1][0], h + 3600)
+                if E and E[-1][0] == round(h): E[-1][1] = round(E[-1][1] + 1839 * (b - a) / 3600, 3)
+                else: E.append([round(h), round(1839 * (b - a) / 3600, 3)])
+                a = b
         store.add_switch(now - 1500, True); store.update_state(mode="auto", on_since=now - 1500, off_since=None)
         store.add_event(now - 1500, "On: Below 19.5 °C"); store.add_event(now - 4000, "Off: Reached 20.5 °C"); store.add_event(now - 9000, "Mode Auto (app)")
         self.ctl = Controller(store, io=IO(), notifier=Push(), clock=clock, shore=lambda: True)   # never the real energy module

@@ -73,7 +73,7 @@ class FakeIO:
     def read(self, dev):
         if dev.get("switch_dp"):
             if self.switch_down: raise tuya.TuyaError("timeout")
-            return {"1": self.on, "9": 0}
+            return {"1": self.on, "9": 0, "18": 7800 if self.on else 0, "19": 18400 if self.on else 0, "20": 2357}
         if self.sensor_down: raise tuya.TuyaError("timeout")
         return {"1": self.temp, "2": 55, "4": "high"}
 
@@ -114,6 +114,20 @@ class ControllerTest(unittest.TestCase):
         c = Controller(Store(d.name), io=self.io, notifier=self.push, clock=lambda: self.t, minute=lambda t: 720)
         c.set_mode("auto"); self.io.sent.clear(); c.tick()
         self.assertEqual((self.io.sent, self.push.sent), ([], [])); self.assertFalse(c.snapshot()["configured"])
+
+    def test_power_and_energy(self):
+        self.tick(); self.tick()                                                   # on; the next read sees 1840 W
+        sw = self.c.snapshot()["switch"]; self.assertEqual((sw["power_w"], sw["current_a"], sw["voltage_v"]), (1840.0, 7.8, 235.7))
+        for _ in range(6): self.tick()                                             # 60 s at 1840 W = 30.7 Wh
+        e = self.c.snapshot()["energy"]; self.assertAlmostEqual(e["today_kwh"], 0.031, places=3); self.assertEqual(e["today_kwh"], e["week_kwh"])
+        self.assertAlmostEqual(sum(self.c.history("today")["kwh"]), 0.031, places=3); self.assertAlmostEqual(sum(self.c.history("week")["kwh"]), 0.031, places=3)
+        self.t += 120; self.tick()                                                 # a gap is not guessed
+        self.assertAlmostEqual(sum(self.c.history("today")["kwh"]), 0.031, places=3)
+        self.io.switch_down = True; self.tick(); self.assertIsNone(self.c.snapshot()["switch"]["power_w"])
+        self.io.switch_down = False; self.tick(); self.tick()                       # the first read after an error starts again
+        self.assertAlmostEqual(sum(self.c.history("today")["kwh"]), 0.036, places=3)
+        self.assertEqual(Store(self.dir.name).history()["energy"], [])             # saved with the 5-minute history save
+        self.t += 300; self.tick(); self.assertGreater(len(Store(self.dir.name).history()["energy"]), 0)
 
     def test_not_confirmed_is_logged(self):
         self.io.ignore = True; self.tick()

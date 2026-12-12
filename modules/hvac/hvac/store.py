@@ -4,7 +4,8 @@
     devices.json    per device: IP, Tuya device id, local key, protocol version and data points. The local keys are
                     secrets: never committed, never logged, the page only sees their last 4 characters
     state.json      the mode (Off/Auto/On and On's end), when the switch went on/off, the rest after the maximum on time
-    history.json    temperature samples (every 5 min), the switch's on/off changes and the events, 8 days
+    history.json    temperature samples (every 5 min), the switch's on/off changes, the energy used per hour (Wh, from
+                    the switch's own power reading) and the events, 8 days
 """
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ LIMITS = {  # key: (name, low, high, whole number)
 EVENTS = {"safety": "HVAC safety stop", "frost": "HVAC frost guard on"}
 NOTIFY = {"safety": {"on": True, "priority": 1, "sound": ""}, "frost": {"on": True, "priority": 0, "sound": ""}}
 DEVICES = {
-    "switch": {"ip": "192.168.1.106", "id": "", "key": "", "version": "3.5", "switch_dp": "1"},
+    "switch": {"ip": "192.168.1.106", "id": "", "key": "", "version": "3.5", "switch_dp": "1", "power_dp": "19", "power_scale": 10, "current_dp": "18", "volt_dp": "20"},
     "sensor": {"ip": "192.168.1.39", "id": "", "key": "", "version": "3.4", "temp_dp": "1", "temp_scale": 10, "hum_dp": "2"},
 }
 VERSIONS = ("3.1", "3.3", "3.4", "3.5")
@@ -98,6 +99,8 @@ def clean_device(name: str, body, current: dict) -> dict:
             if v not in VERSIONS: raise ValueError(f"Version must be one of {', '.join(VERSIONS)}")
         elif k == "temp_scale":
             if v not in (1, 10, 100): raise ValueError("Temperature scale must be 1, 10 or 100")
+        elif k == "power_scale":
+            if v not in (1, 10, 100): raise ValueError("Power scale must be 1, 10 or 100")
         elif not isinstance(v, str) or not DP_RE.match(v): raise ValueError("A data point is a number like 1")
         out[k] = v
     return out
@@ -118,7 +121,7 @@ class Store:
         self._state = {"mode": "off", "on_until": None, "on_since": None, "off_since": None, "rest_until": None, **_read(self.dir / "state.json", {})}
         if self._state["mode"] not in MODES: self._state["mode"] = "off"
         h = _read(self.dir / "history.json", {})
-        self._hist = {"temps": h.get("temps") or [], "switch": h.get("switch") or [], "events": h.get("events") or []}
+        self._hist = {"temps": h.get("temps") or [], "switch": h.get("switch") or [], "energy": h.get("energy") or [], "events": h.get("events") or []}
         self._saved_hist = time.time()
 
     # ---- settings, devices, notifications
@@ -170,6 +173,14 @@ class Store:
             if S and S[-1][1] == on: return
             S.append([round(t), on]); self._prune(t); self._save_hist(t, now=True)
 
+    def add_energy(self, t: float, hour: float, wh: float) -> None:
+        """Add `wh` to the hour that starts at `hour` (local time); saved with the 5-minute history save."""
+        with self.lock:
+            E = self._hist["energy"]
+            if E and E[-1][0] == round(hour): E[-1][1] = round(E[-1][1] + wh, 3)
+            else: E.append([round(hour), round(wh, 3)]); self._prune(t)
+            self._save_hist(t)
+
     def add_event(self, t: float, text: str) -> None:
         with self.lock:
             self._hist["events"].append([round(t), text]); self._hist["events"] = self._hist["events"][-300:]; self._save_hist(t, now=True)
@@ -180,6 +191,7 @@ class Store:
     def _prune(self, t: float) -> None:
         cut = t - KEEP_S
         self._hist["temps"] = [x for x in self._hist["temps"] if x[0] >= cut]
+        self._hist["energy"] = [x for x in self._hist["energy"] if x[0] >= cut - 3600]
         S = self._hist["switch"]; old = [x for x in S if x[0] < cut]
         self._hist["switch"] = ([[round(cut), old[-1][1]]] if old else []) + [x for x in S if x[0] >= cut]   # keep the state at the cut
 
