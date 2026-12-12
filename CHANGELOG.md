@@ -91,6 +91,7 @@
   Shore power chart, State of charge bridges a silent battery; Washer tile: Pause in the 'on' colour
 - Heater: Day and night as one 24-hour bar with a sun and a moon handle (mockup 2); Temperature chart in two panels with
   the heater-on ribbon between (mockup 5)
+- Overview keeps its scroll position (only changed tiles redrawn); day/night handles white in Light mode
 
 ## 1.4
 
