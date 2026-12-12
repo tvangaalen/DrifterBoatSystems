@@ -228,6 +228,12 @@ test("A pop-up's own focus never takes a field tapped in its first frame away (t
 test("Energy settings: a mode at shore power is off by default; switching it on asks first (Cancel the default) and lists what the mode does", async ({ page }) => {
   const posts: Posted[] = [];
   const errors = await setUp(page, { posts });
+  // a command answers like the server does (the setting as saved), not the generic {ok: true}: the page draws the card from it
+  await page.route(/\/api\/power\/api\/shore-auto/, async r => {
+    if (r.request().method() !== "POST") return r.fallback();
+    const body = r.request().postDataJSON(); posts.push({ url: new URL(r.request().url()).pathname, body });
+    await r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...fixture("power_api_shore-auto.json"), ...body }) });
+  });
   await open(page, "#power", "#eViews [data-view=settings]");
   const sw = page.locator("#esa-on");
   await expect(sw).not.toBeChecked();

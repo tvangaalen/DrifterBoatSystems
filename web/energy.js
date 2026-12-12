@@ -845,7 +845,7 @@ function shoreAutoCard(sa) {
   const name = k => (sa.modes || {})[k] || k, last = sa.last;
   return `<div class="u-maxw-720 u-mt-12 card"><div class="hd"><h3>Shore power</h3></div><div class="rows">
     <div class="row"><div class="k"><b>Switch a mode on at shore power</b><small>When shore power (or the generator) has been on for 30 s, the mode below is switched on by itself, through the same checked steps as the Control page. Not after a restart; a short flicker is ignored.</small></div>${D.sw("esa-on", sa.on, 'aria-label="Switch a mode on at shore power"')}</div>
-    <div class="row col"><div class="k"><b>Mode</b><small>${esc(MODES[sa.mode].join(" · "))}</small></div><select class="field" id="esa-mode" aria-label="Mode at shore power">${Object.keys(sa.modes || {}).map(k => `<option value="${k}" ${k === sa.mode ? "selected" : ""}>${esc(name(k))}</option>`).join("")}</select></div>
+    <div class="row col"><div class="k"><b>Mode</b><small>${esc((MODES[sa.mode] || []).join(" · "))}</small></div><select class="field" id="esa-mode" aria-label="Mode at shore power">${Object.keys(sa.modes || {}).map(k => `<option value="${k}" ${k === sa.mode ? "selected" : ""}>${esc(name(k))}</option>`).join("")}</select></div>
     ${last ? `<div class="row"><span class="hint">Last time ${esc(D.dayTime(last.t))}: ${last.ok ? `${esc(name(last.mode))} mode switched on` : `<span class="badc">${esc(name(last.mode))} mode not switched on: ${esc(last.error)}</span>`}</span></div>` : ""}</div></div>`;
 }
 function readSettings() {
