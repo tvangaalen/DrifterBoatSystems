@@ -92,6 +92,8 @@
 - Heater: Day and night as one 24-hour bar with a sun and a moon handle (mockup 2); Temperature chart in two panels with
   the heater-on ribbon between (mockup 5)
 - Overview keeps its scroll position (only changed tiles redrawn); day/night handles white in Light mode
+- Heater: drag the target with a handle on the dial's rim, magnified ticks near the target, a light dial in Light mode
+  (tile and page)
 
 ## 1.4
 
