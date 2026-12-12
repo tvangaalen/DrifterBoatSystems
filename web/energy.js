@@ -397,7 +397,7 @@ const GEN_LIMIT = ["generator_ac_limit", "Generator AC input limit", "Used by Ge
 const CELL_DASH = [[], [6, 3], [2, 3], [8, 3, 2, 3]];     // Cell voltages: a line pattern per cell (the colour is the battery's)
 const colorOf = (c, i) => night() ? `rgba(210,50,35,${[1, .75, .5, .35, .22, .14][i % 6]})` : c;   // night: shades of red only
 function seriesFrom(c) {
-  const dash = (c.dashboard || []).map(r => ({t: Date.parse(r.captured_at), sp: r.source_power || [], lp: r.load_power || [], shore: r.shore_power})).sort((a, b) => a.t - b.t);
+  const dash = (c.dashboard || []).map(r => ({t: Date.parse(r.captured_at), sp: r.source_power || [], lp: r.load_power || [], shore: r.shore_power, sv: r.shore_voltage})).sort((a, b) => a.t - b.t);
   const cap = ((m.state.data || {}).storage || {}).house || {}, bankAh = cap.capacity || 960, perAh = bankAh / 3;
   const byBat = {}; for (const r of c.bms || []) (byBat[r.battery] = byBat[r.battery] || []).push({t: Date.parse(r.captured_at), cur: r.current, rem: r.remaining, spread: r.cell_spread, cells: r.cells});
   for (const k in byBat) byBat[k].sort((a, b) => a.t - b.t);
@@ -448,8 +448,10 @@ function drawChart(canvas, opt) {
       d.sort((a, b) => a - b); const maxGap = Math.max(600e3, 3 * (d[d.length >> 1] || 0));
       for (let i = 0, prev = -1; i < n; i++) if (out[i].v != null) {
         if (prev >= 0 && i - prev > 1) { const est = (i - prev) * dt > maxGap;
-          for (let j = prev + 1; j < i; j++) { if (est && measured[j]) continue;
-            out[j].v = out[prev].v + (out[i].v - out[prev].v) * (j - prev) / (i - prev); if (est) out[j].est = true; } }
+          // bridge (a state like the state of charge, not a flow): a battery that was silent while the others were read is
+          // drawn through too, never as 0 % (the user's request of 2026-12-12: a dip where Battery 2 was missing)
+          for (let j = prev + 1; j < i; j++) { if (est && measured[j] && !opt.bridge) continue;
+            out[j].v = out[prev].v + (out[i].v - out[prev].v) * (j - prev) / (i - prev); if (est && !measured[j]) out[j].est = true; } }
         prev = i; }
       return out; };
     const cols = opt.series.filter(s => !s.line).map(s => ({...s, pts: bin(s)}));
@@ -626,6 +628,8 @@ function zoomInput(el) {
   zoom[0] = Math.max(0, Math.min(980, a)); zoom[1] = Math.min(1000, Math.max(20, b));
   cancelAnimationFrame(zoomRaf); zoomRaf = requestAnimationFrame(renderCharts);
 }
+/** The shore voltage in the period (the middle of the connected readings; 230 V when none), for the shore chart's amps. @param {any[]} dash */
+function shoreV(dash) { const v = dash.map(r => r.sv).filter(x => x > 180 && x < 260).sort((a, b) => a - b); return v.length ? v[v.length >> 1] : 230; }
 /** The house bank voltage now, for the amps scale (12 V system: 13.2 V when unknown). */
 function houseV() { const v = ((((m.state.data || {}).storage || {}).house) || {}).voltage; return v > 9 && v < 16 ? v : 13.2; }
 function renderCharts() {
@@ -650,9 +654,14 @@ function renderCharts() {
   const cellSpan = cellRange[1] - cellRange[0], cellStep = cellSpan <= .25 + 1e-9 ? .05 : cellSpan <= .5 + 1e-9 ? .1 : .2;
   /** @type {[string, string, string, any][]} */
   const defs = [
-    ["eChSoc", "State of charge", "%", {columns: true, fixed: [0, 100], series: [{label: "Total", color: BAT_META[0][2], width: 2.6, line: true, pts: S.tot},
+    ["eChSoc", "State of charge", "%", {columns: true, bridge: true, fixed: [0, 100], series: [{label: "Total", color: BAT_META[0][2], width: 2.6, line: true, pts: S.tot},
       ...BAT_META.slice(1).map(([k, l, c]) => ({label: l, color: c, part: 1 / 3, pts: (S.byBat[k] || []).map(p => ({t: p.t, v: p.rem != null ? p.rem / S.perAh * 100 : null}))}))]}],
     ["eChSrc", "DC sources", "W · A", {columns: true, step: 250, right: {unit: "A", per: houseV(), step: 25}, series: SRC_META.map(([k, l, c], i) => ({label: l, color: c, pts: S.dash.map(r => ({t: r.t, v: r.sp[i]}))}))}],
+    // Shore power (the user's request of 2026-12-12): what comes in from the shore and what the Charger House delivers, in
+    // watts, with the shore current (A, at the shore voltage measured) on the right; lines, not stacked: the charger is part of the intake
+    ["eChShore", "Shore power", "W · A", {step: 250, right: {unit: "A", per: shoreV(S.dash), step: 1}, series: [
+      {label: "Shore power intake", color: "#0b62c4", width: 2, pts: S.dash.map(r => ({t: r.t, v: r.shore}))},
+      {label: "Charger House", color: SRC_META[0][2], width: 1.6, pts: S.dash.map(r => ({t: r.t, v: r.sp[0]}))}]}],
     ["eChLoad", "DC consumers", "W · A", {columns: true, step: 100, right: {unit: "A", per: houseV(), step: 5}, series: LOAD_META.map(([k, l, c], i) => ({label: l, color: c, pts: S.dash.map(r => ({t: r.t, v: r.lp[i]}))}))}],
     ["eChCur", "Battery current", "W · A", {columns: true, zero: true, tip: "A", left: {mul: houseV(), step: 200}, right: {unit: "A", per: 1, step: 20}, series: BAT_META.slice(1).map(([k, l, c]) => ({label: l, color: c, pts: (S.byBat[k] || []).map(p => ({t: p.t, v: p.cur}))}))}],
     ["eChSpread", "Cell spread", "mV", {series: BAT_META.slice(1).map(([k, l, c]) => ({label: l, color: c, pts: (S.byBat[k] || []).map(p => ({t: p.t, v: p.spread}))}))}],

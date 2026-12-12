@@ -657,7 +657,7 @@ details.repfold{margin:4px 16px 12px}details.repfold .mdreport{padding:0 0 4px} 
 .dial .k{stroke:var(--dial-dim);stroke-width:1.4;stroke-linecap:round}.dial .k.lit{stroke:var(--dial-fg);stroke-width:2.4}
 .dial .tgt{stroke:var(--dial-fg);stroke-width:4;stroke-linecap:round}
 .dial text{fill:var(--dial-fg);text-anchor:middle;font-variant-numeric:tabular-nums}.dial .big{font-size:54px;font-weight:400;letter-spacing:-.02em}
-.dial .top{font-size:16px;font-weight:600}.dial .now{font-size:16px;fill:var(--dial-fg);opacity:.8}
+.dial .top{font-size:16px;font-weight:600}.dial .now{font-size:16px;fill:var(--dial-fg);opacity:.8}.dial .hum{font-size:13px;fill:var(--dial-fg);opacity:.65}
 .dial.heat .k.lit,.dial.heat .top{stroke:var(--dial-heat);fill:var(--dial-heat)}.dial.heat .top{stroke:none}
 .dial.stop .k.lit,.dial.stop .top{stroke:var(--dial-stop);fill:var(--dial-stop)}.dial.stop .top{stroke:none}
 .dial.off .big,.dial.none .big{fill:var(--dial-dim)}
@@ -666,10 +666,12 @@ details.repfold{margin:4px 16px 12px}details.repfold .mdreport{padding:0 0 4px} 
 
 .hmain{display:flex;flex-wrap:wrap;justify-content:center;gap:18px;align-items:center}.hdialw{display:flex;align-items:center;gap:8px}.hstep{width:48px;height:48px;min-height:48px;border-radius:50%;padding:0;font-size:24px;flex:none}.hmain .grow{flex:1 1 250px;min-width:0}.hbig{font-size:34px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .hstate{margin:4px 0 12px;font-size:14px;font-weight:600}.hmt{margin-top:8px}
-.htile{flex-direction:column;gap:8px;align-items:stretch}.htile .hstate.htop{margin:0;text-align:center}
+.htile{flex-direction:column;gap:8px;align-items:stretch;container-type:inline-size}.htile .hstate.htop{margin:0;text-align:center}
 .htile .hrow{display:flex;align-items:center;gap:10px}.htile .hdialw{flex:1 1 auto;min-width:0;justify-content:center;gap:6px}
 .htile .hdialw .dial{flex:0 1 auto;min-width:0;width:100%!important;max-width:170px;height:auto!important}.htile .hstep{width:42px;height:42px;min-height:42px}   /* the dial gives way on a phone */
-.tile .hmode.vert{flex-direction:column;flex:none;width:76px;margin-top:0}.hmode.vert button{flex:none}
+.hmode.vert{flex-direction:column;flex:none;width:72px;margin-top:0}.hmode.vert button{flex:none}
+.hmode [data-hper]{display:flex;align-items:center;justify-content:center;gap:4px}.hmode [data-hper] .i{width:16px;height:16px}
+@container (max-width:400px){.htile .hdialw{flex-wrap:wrap;gap:6px 18px}.htile .hdialw .dial{order:-1;flex-basis:100%}.hmode.vert{width:64px}}   /* a phone: − and + under the dial, so the dial keeps its size */
 .hhd{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}.hhd b{display:flex;align-items:center;gap:6px}.hhd .i{width:18px;height:18px}
 .hstrip{display:flex;height:30px;border-radius:8px;overflow:hidden;font-size:12px;font-weight:600}
 .hstrip div{display:flex;align-items:center;padding:0 8px;white-space:nowrap;overflow:hidden}.hstrip .d{background:var(--warnbg);color:var(--warn)}.hstrip .n{background:var(--accentbg);color:var(--accent)}

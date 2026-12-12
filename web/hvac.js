@@ -12,6 +12,10 @@ let view = "hvac", span = "today", hist = null, histT = 0, histSpan = "", logOpe
 let dn = null;
 /** @type {{key: string, v: number, timer: number} | null} a target changed with − / + and not yet sent (sent 1.2 s after the last tap) */
 let tgt = null;
+/** @type {{p: string, timer: number} | null} the period picked with Day / Night (the user's choice of 2026-12-12); back to the clock's 60 s after the last tap */
+let pick = null;
+/** The period the dial, − and + are on: the one picked, else the one the clock is in. @param {any} s */
+const per = s => pick ? pick.p : (s.decision || {}).period === "night" ? "night" : "day";
 const toMin = (/** @type {string} */ x) => { const [h, mm] = x.split(":"); return +h * 60 + +mm; };
 const toHm = (/** @type {number} */ v) => `${String(Math.floor(v / 60)).padStart(2, "0")}:${String(v % 60).padStart(2, "0")}`;
 
@@ -31,7 +35,9 @@ const tick = (c, r1, r2, k) => { const a = ang(c), x = Math.cos(a), y = Math.sin
   return `<line class="${k}" x1="${(100 + r1 * x).toFixed(1)}" y1="${(100 + r1 * y).toFixed(1)}" x2="${(100 + r2 * x).toFixed(1)}" y2="${(100 + r2 * y).toFixed(1)}"/>`; };
 /** @param {any} s @param {number} px */
 function dial(s, px) {
-  const d = s.decision || {}, t = fresh(s) ? s.sensor.temp : null, tg = tgt ? tgt.v : s.mode === "off" && !d.frost ? null : d.target ?? null;
+  const d = s.decision || {}, t = fresh(s) ? s.sensor.temp : null, p = per(s), clock = d.period === "night" ? "night" : "day", other = p !== clock;
+  // the other period picked: its target, as set (also in Off: that is what Auto will use then)
+  const tg = tgt && tgt.key === `${p}_c` ? tgt.v : other ? s.settings[`${p}_c`] : s.mode === "off" && !d.frost ? null : d.target ?? null;
   const stop = ["stale", "max_temp", "max_on"].includes(d.safety);
   const cls = !s.configured || t == null ? "none" : stop ? "stop" : heating(s) ? "heat" : s.mode === "off" ? "off" : "idle";
   const lo = t != null && tg != null ? Math.min(t, tg) : null, hi = t != null && tg != null ? Math.max(t, tg) : null;
@@ -40,26 +46,20 @@ function dial(s, px) {
     const c = LO + i * STEP, lit = lo != null && hi != null && c >= lo - 1e-9 && c <= hi + 1e-9;
     ticks += tick(c, lit ? 70 : 76, 88, lit ? "k lit" : "k");
   }
-  const top = !s.configured ? "not set up" : t == null ? "no reading" : stop ? "safety stop" : d.hold === "shore" ? "no shore power" : d.frost ? "frost guard" : heating(s) ? "heating" : s.mode === "off" ? "off" : "set to";
+  const top = other ? `${p} set to` : !s.configured ? "not set up" : t == null ? "no reading" : stop ? "safety stop" : d.hold === "shore" ? "no shore power" : d.frost ? "frost guard" : heating(s) ? "heating" : s.mode === "off" ? "off" : "set to";
   const big = tg == null ? "–" : Number.isInteger(tg) ? String(tg) : num(tg, 1);
   return `<svg class="dial ${cls}" viewBox="0 0 200 200" style="width:${px}px;height:${px}px" role="img" aria-label="${esc(`${top}${tg != null ? ` ${num(tg, 1)} °C` : ""}${t != null ? `, now ${num(t, 1)} °C` : ""}`)}">
     <circle class="face" cx="100" cy="100" r="96"/><circle class="rim" cx="100" cy="100" r="97"/>${ticks}${tg != null ? tick(tg, 64, 90, "tgt") : ""}
     <text class="top" x="100" y="74">${top}</text><text class="big" x="100" y="${big.length > 2 ? 124 : 128}"${big.length > 2 ? ' style="font-size:44px"' : ""}>${big}</text>
-    <text class="now" x="100" y="158">${t != null ? `now ${num(t, 1)}°` : ""}</text></svg>`;
-}
-/** @param {any} s */
-const tempText = s => fresh(s) ? `${num(s.sensor.temp, 1)} °C` : "– °C";
-/** @param {any} s */
-function sub(s) {
-  const d = s.decision; if (!s.configured) return "Devices not set up: Settings";
-  if (!d) return "Starting…";
-  const parts = [`to ${num(d.target, 1)} · ${d.period}`];
-  if (fresh(s) && s.sensor.humidity != null) parts.push(`${num(s.sensor.humidity, 0)} % humidity`);
-  return parts.join(" · ");
+    <text class="now" x="100" y="152">${t != null ? `now ${num(t, 1)}°` : ""}</text>${t != null && s.sensor.humidity != null ? `<text class="hum" x="100" y="172">humidity ${num(s.sensor.humidity, 0)}%</text>` : ""}</svg>`;
 }
 /** @param {any} s @param {string} cls */
 const modeButtons = (s, cls) => `<div class="seg hmode ${cls}" role="group" aria-label="Heater mode">${["off", "auto", "on"].map(k =>
   `<button type="button" class="${cls.includes("intile") ? "tctl" : ""}" data-hmode="${k}" aria-pressed="${s.mode === k}">${k === "off" ? "Off" : k === "auto" ? "Auto" : "On"}</button>`).join("")}</div>`;
+
+/** Day / Night left of the dial (the user's choice of 2026-12-12): which target − and + change; it follows the clock until tapped. @param {any} s */
+const perButtons = s => `<div class="seg hmode vert" role="group" aria-label="Day or night temperature">${[["day", "sun", "Day"], ["night", "moon", "Night"]].map(([k, ic, t]) =>
+  `<button type="button" class="tctl" data-hper="${k}" aria-pressed="${per(s) === k}">${icon(ic)}<span>${t}</span></button>`).join("")}</div>`;
 
 // ---- safety chips: anything red holds the switch OFF (the server decides; this only shows it); [class, text, the device's error]
 /** @param {any} s */
@@ -100,7 +100,7 @@ const m = {
   enter() { view = "hvac"; },
   tile() {
     const s = m.state.data; if (!s) return `<div class="line">${esc(m.state.err.message)}</div>`;
-    return thermo(s, true);
+    return thermo(s);
   },
   mount(el) {
     el.innerHTML = `<div id="hDown"></div>
@@ -134,7 +134,7 @@ const m = {
 function mainView(s) {
   const d = s.decision || {};
   return `<div class="grid g2l"><div class="stack">
-    <div class="card pad">${thermo(s, false)}</div>
+    <div class="card pad"><div class="hhd"><b>${icon("temp")} Heater</b>${m.tag()}</div>${thermo(s)}</div>
     <div class="card pad" id="hDN"><div class="hhd"><b>Day and night</b><span class="muted">now: ${esc(d.period || "–")}</span></div><div id="hDNstrip">${strip(s.settings)}</div>
       ${dnRow("day_from", "Day from", s.settings.day_from)}${dnRow("night_from", "Night from", s.settings.night_from)}
       <div class="btns eq hmt" id="hDNbtns" hidden><button type="button" class="btn sec" id="hDNcancel">Cancel</button><button type="button" class="btn" id="hDNsave">Save times</button></div></div>
@@ -157,34 +157,39 @@ function strip(st) {
     ? esc(k === "d" ? `Day ${num(st.day_c, 1)} · ${st.day_from}–${st.night_from}` : `Night ${num(st.night_c, 1)}`) : ""}</div>`).join("")}</div>
     <div class="hticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>`;
 }
-/** The thermostat: the dial with − and +, the temperature, the state and the mode buttons; the same on the page and on the
- * Overview tile (the user's choice of 2026-12-09; the tile's controls are `tctl`, above the tile's link). @param {any} s @param {boolean} tile */
+/** The thermostat, the same on the Overview tile and the page (the user's choice of 2026-12-12; compact since 2026-12-09): the state
+ * centred on top, Day / Night on the left, the dial with − and +, the mode buttons under each other on the right; its controls
+ * are `tctl`, above the tile's link. @param {any} s */
 const TILE_PX = 170;
-function thermo(s, tile) {
+function thermo(s) {
   const d = s.decision || {};
-  const state = `<div class="hstate ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch state unknown" : heating(s) ? `Heating${s.on_for_s ? ` for ${dur(s.on_for_s)}` : ""}` : "Heater off"}${d.reason ? ` · ${esc(d.reason)}` : ""}</div>`;
-  // the tile is compact (the user's choice of 2026-12-09): the state centred on top, the dial with − and +, the mode buttons under each other on its right
-  if (tile) return `<div class="hmain htile">${state.replace('class="hstate', 'class="hstate htop')}<div class="hrow"><div class="hdialw">${stepBtn(s, -1, true)}${dial(s, TILE_PX)}${stepBtn(s, 1, true)}</div>${modeButtons(s, "intile vert")}</div></div>`;
-  return `<div class="hmain"><div class="hdialw">${stepBtn(s, -1)}${dial(s, 210)}${stepBtn(s, 1)}</div><div class="grow"><div class="hbig">${tempText(s)}</div>
-      <div class="muted">${esc(sub(s))}</div>${state}
-      ${modeButtons(s, "big")}<div class="hint hmt">${s.mode === "on" && s.on_until ? `On until ${hm(s.on_until)}, then back to Auto` : `On lasts ${dur(s.settings.on_hold_s)}, then back to Auto`}</div></div></div>`;
+  const state = `<div class="hstate htop ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch state unknown" : heating(s) ? `Heating${s.on_for_s ? ` for ${dur(s.on_for_s)}` : ""}` : "Heater off"}${d.reason ? ` · ${esc(d.reason)}` : ""}</div>`;
+  return `<div class="hmain htile">${state}<div class="hrow">${perButtons(s)}<div class="hdialw">${stepBtn(s, -1)}${dial(s, TILE_PX)}${stepBtn(s, 1)}</div>${modeButtons(s, "intile vert")}</div></div>`;
 }
+/** Draw every thermostat again (tile and page) after a tap on − / + or Day / Night. */
+const redraw = () => { const s = m.state.data; if (s) document.querySelectorAll(".hmain.htile").forEach(el => { el.outerHTML = thermo(s); }); };
 /** − or + beside the dial (the user's choice of 2026-12-09, mockup 2): 0.5 °C on the target of the period now (day or night).
  * @param {any} s @param {number} dir */
-function stepBtn(s, dir, tile = false) {
-  const p = (s.decision || {}).period === "night" ? "night" : "day";
-  return `<button type="button" class="btn sec hstep${tile ? " tctl" : ""}" data-hstep="${dir}" aria-label="${dir < 0 ? "Lower" : "Raise"} the ${p} temperature">${dir < 0 ? "−" : "+"}</button>`;
+function stepBtn(s, dir) {
+  const p = per(s);
+  return `<button type="button" class="btn sec hstep tctl" data-hstep="${dir}" aria-label="${dir < 0 ? "Lower" : "Raise"} the ${p} temperature">${dir < 0 ? "−" : "+"}</button>`;
 }
 /** A − / + tap: the dial shows the new target at once; it is sent 1.2 s after the last tap, so a few taps are one save. @param {number} dir */
 function stepTarget(dir) {
   const s = m.state.data; if (!s) return;
-  const st = s.settings, key = (s.decision || {}).period === "night" ? "night_c" : "day_c";
+  const st = s.settings, key = `${per(s)}_c`;
+  if (pick) keepPick();
   const cur = tgt && tgt.key === key ? tgt.v : st[key], v = Math.round((cur + dir * 0.5) * 2) / 2;
   if (v + st.hysteresis_c >= st.max_c) { D.toast(`Not above ${num(st.max_c - st.hysteresis_c - 0.5, 1)} °C: the safety limit is ${num(st.max_c, 0)} °C`, true); return; }
   if (v - st.hysteresis_c <= st.frost_c || v < 5) { D.toast(`Not below ${num(Math.max(5, st.frost_c + st.hysteresis_c + 0.5), 1)} °C: the frost guard is ${num(st.frost_c, 0)} °C`, true); return; }
   if (tgt) clearTimeout(tgt.timer);
   tgt = {key, v, timer: window.setTimeout(sendTarget, 1200)};
-  document.querySelectorAll(".hmain .dial").forEach(el => { el.outerHTML = dial(s, el.closest(".htile") ? TILE_PX : 210); });
+  redraw();
+}
+/** Day or Night picked: − and + change that target; back to the clock's period 60 s after the last tap. @param {string} [p] */
+function keepPick(p) {
+  if (pick) clearTimeout(pick.timer);
+  pick = {p: p || (pick && pick.p) || "day", timer: window.setTimeout(() => { pick = null; redraw(); }, 60000)};
 }
 async function sendTarget() {
   if (!tgt) return;
@@ -389,6 +394,13 @@ document.addEventListener("click", e => {
   const b = /** @type {HTMLButtonElement | null} */ (/** @type {Element} */ (e.target).closest("[data-hmode]")); if (!b) return;
   const want = b.dataset.hmode, s = m.state.data; if (!s || s.mode === want && want !== "on") return;
   D.run(m, b, () => D.api("hvac", "/api/mode", {mode: want}), want === "on" ? `On for ${dur(s.settings.on_hold_s)}` : `Mode ${want === "off" ? "Off" : "Auto"}`).catch(() => {});
+});
+// Day / Night, on the Overview tile and on the page: the clock's own period again clears the pick
+document.addEventListener("click", e => {
+  const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-hper]")), s = m.state.data; if (!b || !s) return;
+  const p = b.dataset.hper || "day";
+  if (p === ((s.decision || {}).period === "night" ? "night" : "day")) { if (pick) clearTimeout(pick.timer); pick = null; } else keepPick(p);
+  redraw();
 });
 // − and +, on the Overview tile and on the page (the tile may be shown before the page is built)
 document.addEventListener("click", e => {

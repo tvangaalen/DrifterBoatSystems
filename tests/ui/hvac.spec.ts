@@ -10,15 +10,17 @@ test("HVAC: the tile and the page send the mode; the page shows the thermostat, 
   const errors = await setUp(page, { posts });
   await open(page, "#overview", null);
   const tile = page.locator("#ovTiles .tile").filter({ has: page.locator("a[href='#hvac']") });
-  await expect(tile.locator(".hstate.htop")).toContainText("Heating for"); await expect(tile).not.toContainText("humidity"); await expect(tile).not.toContainText("On lasts"); await expect(tile).toContainText("Safety OK");
+  await expect(tile.locator(".hstate.htop")).toContainText("Heating for"); await expect(tile.locator(".dial .hum")).toContainText("humidity"); await expect(tile).not.toContainText("On lasts"); await expect(tile).toContainText("Safety OK");
   await expect(tile.locator("[data-hmode=auto]")).toHaveAttribute("aria-pressed", "true");
   await expect(tile.locator(".hmain .dial")).toHaveCount(1); await expect(tile.locator("[data-hstep]")).toHaveCount(2);   // the same thermostat as the page
   await expect(tile.locator("h3")).toHaveText("Heater");
+  await expect(tile.locator("[data-hper=day]")).toHaveAttribute("aria-pressed", "true");   // Day / Night follows the clock
   await tile.locator("[data-hmode=off]").click();
   await expect.poll(() => posts.map(p => [p.url, (p.body as any).mode])).toEqual([["/api/hvac/api/mode", "off"]]);
   await expect(page).toHaveURL(/#overview/);                          // the button, not the link under it
 
   await open(page, "#hvac", null);
+  await expect(page.locator("#hBody .hmain.htile")).toHaveCount(1); await expect(page.locator("#hBody .hmain .dial .hum")).toHaveCount(1);   // the same thermostat as the tile
   await expect(page.locator(".hstrip .d")).toContainText("Day 20.0");
   await expect(page.locator(".hchart .tl")).toHaveCount(1); await expect(page.locator(".hchart .tb")).toHaveCount(1);
   await expect(page.locator(".hchart .th")).toHaveCount(1); await expect(page.locator(".hchart clipPath rect")).not.toHaveCount(0);
@@ -27,7 +29,7 @@ test("HVAC: the tile and the page send the mode; the page shows the thermostat, 
   await expect(page.locator("#hLogFold")).not.toHaveAttribute("open", "");    // the log is folded by default
   await page.locator("[data-hspan=week]").click();
   await expect(page.locator(".hchart text", { hasText: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/ })).toHaveCount(7);
-  await page.locator("#hBody .hmode.big [data-hmode=on]").click();
+  await page.locator("#hBody [data-hmode=on]").click();
   await expect.poll(() => posts.at(-1)?.body).toEqual({ mode: "on" });
   expect(errors).toEqual([]);
 });
@@ -145,6 +147,22 @@ test("Heater: − on the Overview tile changes the target without opening the pa
   const tile = page.locator("#ovTiles .tile").filter({ has: page.locator("a[href='#hvac']") });
   await tile.locator("[data-hstep='-1']").click();
   await expect.poll(() => posts.map(p => p.body)).toEqual([{ day_c: 19.5 }]);
+  await expect(page).toHaveURL(/#overview/);
+  expect(errors).toEqual([]);
+});
+
+test("Heater: Night picked on the tile shows the night target and − / + change it; Day again follows the clock", async ({ page }) => {
+  const posts: Posted[] = [];
+  const errors = await setUp(page, { posts });
+  await open(page, "#overview", null);
+  const tile = page.locator("#ovTiles .tile").filter({ has: page.locator("a[href='#hvac']") });
+  await tile.locator("[data-hper=night]").click();
+  await expect(tile.locator("[data-hper=night]")).toHaveAttribute("aria-pressed", "true");
+  await expect(tile.locator(".dial .top")).toHaveText("night set to"); await expect(tile.locator(".dial .big")).toHaveText("16");
+  await tile.locator("[data-hstep='1']").click();
+  await expect.poll(() => posts.map(p => p.body)).toEqual([{ night_c: 16.5 }]);
+  await tile.locator("[data-hper=day]").click();
+  await expect(tile.locator("[data-hper=day]")).toHaveAttribute("aria-pressed", "true"); await expect(tile.locator(".dial .big")).toHaveText("20");
   await expect(page).toHaveURL(/#overview/);
   expect(errors).toEqual([]);
 });

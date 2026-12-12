@@ -20,7 +20,7 @@ test("Washer tile: the button follows the washer and sends at once, without open
   st = { ...st, power: false, status: 0 }; await page.reload();
   await expect(b).toHaveText(/Power on & start/);
   st = { ...st, power: true, status: 7 }; await page.reload();
-  await expect(b).toHaveText(/Pause/);
+  await expect(b).toHaveText(/Pause/); await expect(b).toHaveAttribute("aria-pressed", "true");   // blue like the other tile buttons that are on
   await b.click(); await expect.poll(() => posts.at(-1)?.url).toBe("/api/washer/api/pause");
   st = { ...st, status: 26 }; await page.reload();
   await expect(b).toHaveText(/Resume/);

@@ -256,7 +256,8 @@ function tileAction(d) {
 /** @param {any} d */
 function tileButton(d) {
   const a = tileAction(d); if (!a) return "";
-  return `<button class="tctl tbtn btn sec" type="button" id="ovWash" data-act="${a.act}">${a.ic ? icon(a.ic) : ""} ${a.text}</button>`;
+  // washing: Pause in the colour of the other tile buttons that are on (Switch Inverter OFF, Anchor up), blue in dark mode
+  return `<button class="tctl tbtn btn sec" type="button" id="ovWash" data-act="${a.act}" aria-pressed="${a.act === "pause"}">${a.ic ? icon(a.ic) : ""} ${a.text}</button>`;
 }
 document.addEventListener("click", e => {
   const b = /** @type {HTMLButtonElement | null} */ (/** @type {Element} */ (e.target).closest("#ovWash")); if (!b) return;
