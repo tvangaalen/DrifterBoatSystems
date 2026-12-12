@@ -2,7 +2,7 @@
    Themes: light, dark, night (dim red on black, keeps night vision) and auto (follows the device: light or dark).
    Colours only come from the tokens below; modules never hard-code a colour. */
 :root{
-  --dial-face:#22282e;--dial-rim:#c9d1d9;--dial-fg:#f1f4f7;--dial-dim:#7d8792;--dial-heat:#f0a63a;--dial-stop:#ef5b5b;
+  --dial-face:#f4f6f8;--dial-rim:#dde3e9;--dial-fg:#121820;--dial-dim:#b9c2cb;--dial-heat:#e08a1e;--dial-stop:#d63a3a;--dial-knob:#121820;
   --bg:#eef2f6;--bg2:#e4e9ef;--card:#fff;--card2:#f6f8fa;--fg:#121820;--muted:#5f6b78;--faint:#8b96a2;--line:#dde3e9;
   --accent:#0b62c4;--onaccent:#fff;--accentbg:#e2edfb;
   --trk:#d1009a;--ok:#1b8a4b;--okbg:#e2f4e9;--warn:#b26a00;--warnbg:#fdf0da;--bad:#c62828;--badbg:#fbe3e3;--off:#a3acb6;
@@ -15,7 +15,7 @@
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme]){
-  --dial-face:#07090b;--dial-rim:#2b343d;--dial-fg:#e7ecf0;--dial-dim:#5d6873;--dial-heat:#f0a63a;--dial-stop:#ef5b5b;
+  --dial-face:#07090b;--dial-rim:#2b343d;--dial-fg:#e7ecf0;--dial-dim:#5d6873;--dial-heat:#f0a63a;--dial-stop:#ef5b5b;--dial-knob:#fff;
   --bg:#0c1014;--bg2:#12171c;--card:#161c22;--card2:#1c232a;--fg:#e7ecf0;--muted:#8f9aa5;--faint:#66717c;--line:#262e36;
   --accent:#4f9cf0;--onaccent:#0c1014;--accentbg:#132538;
   --trk:#ff3bd4;--ok:#47c07a;--okbg:#122a1c;--warn:#f0a63a;--warnbg:#30230e;--bad:#ef5b5b;--badbg:#361616;--off:#4f5962;
@@ -27,7 +27,7 @@
   color-scheme:dark;
 }}
 :root[data-theme="dark"]{
-  --dial-face:#07090b;--dial-rim:#2b343d;--dial-fg:#e7ecf0;--dial-dim:#5d6873;--dial-heat:#f0a63a;--dial-stop:#ef5b5b;
+  --dial-face:#07090b;--dial-rim:#2b343d;--dial-fg:#e7ecf0;--dial-dim:#5d6873;--dial-heat:#f0a63a;--dial-stop:#ef5b5b;--dial-knob:#fff;
   --bg:#0c1014;--bg2:#12171c;--card:#161c22;--card2:#1c232a;--fg:#e7ecf0;--muted:#8f9aa5;--faint:#66717c;--line:#262e36;
   --accent:#4f9cf0;--onaccent:#0c1014;--accentbg:#132538;
   --trk:#ff3bd4;--ok:#47c07a;--okbg:#122a1c;--warn:#f0a63a;--warnbg:#30230e;--bad:#ef5b5b;--badbg:#361616;--off:#4f5962;
@@ -40,7 +40,7 @@
 }
 /* Night: red on black only, dim. States differ by brightness and weight, not hue. */
 :root[data-theme="night"]{
-  --dial-face:#000;--dial-rim:#240704;--dial-fg:#c22a1f;--dial-dim:#3a0c08;--dial-heat:#d8352a;--dial-stop:#ff4a3a;
+  --dial-face:#000;--dial-rim:#240704;--dial-fg:#c22a1f;--dial-dim:#3a0c08;--dial-heat:#d8352a;--dial-stop:#ff4a3a;--dial-knob:#c22a1f;
   --bg:#000;--bg2:#050000;--card:#0a0000;--card2:#100100;--fg:#c22a1f;--muted:#7a1d15;--faint:#4e120c;--line:#240704;
   --accent:#8a1d13;--onaccent:#ff8a7a;--accentbg:#1a0301;
   --trk:#ff4a3a;--ok:#a8241b;--okbg:#120100;--warn:#d8352a;--warnbg:#1c0302;--bad:#ff4a3a;--badbg:#2e0603;--off:#3a0c08;
@@ -661,6 +661,7 @@ details.repfold{margin:4px 16px 12px}details.repfold .mdreport{padding:0 0 4px} 
 .dial.heat .k.lit,.dial.heat .top{stroke:var(--dial-heat);fill:var(--dial-heat)}.dial.heat .top{stroke:none}
 .dial.stop .k.lit,.dial.stop .top{stroke:var(--dial-stop);fill:var(--dial-stop)}.dial.stop .top{stroke:none}
 .dial.off .big,.dial.none .big{fill:var(--dial-dim)}
+.dial[data-hdial]{touch-action:none;cursor:grab}.dial .dknob{fill:var(--dial-knob);filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}.dial .dhalo{fill:var(--dial-heat);opacity:.28}   /* the handle on the rim (the user's choice of 2026-12-12) */
 .tile .hmode{margin-top:12px;position:relative;z-index:2}.hmode button{min-height:44px}.hmode.big button{min-height:56px;font-size:17px}
 .hmode button[aria-pressed="true"]{background:var(--accent);color:var(--onaccent)}   /* the active mode: the colour of the tile buttons that are on (Switch Inverter OFF), on the tile and the page */
 

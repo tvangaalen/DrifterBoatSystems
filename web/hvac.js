@@ -14,6 +14,8 @@ let dn = null;
 let tgt = null;
 /** @type {{p: string, timer: number} | null} the period picked with Day / Night (the user's choice of 2026-12-12); back to the clock's 60 s after the last tap */
 let pick = null;
+/** @type {{svg: SVGSVGElement, px: number} | null} the dial whose rim handle is being dragged */
+let drag = null;
 /** The period the dial, − and + are on: the one picked, else the one the clock is in. @param {any} s */
 const per = s => pick ? pick.p : (s.decision || {}).period === "night" ? "night" : "day";
 const toMin = (/** @type {string} */ x) => { const [h, mm] = x.split(":"); return +h * 60 + +mm; };
@@ -26,7 +28,8 @@ const heating = s => s.switch && s.switch.on === true;
 
 // ---- the dial (mockup 2 of 2026-12-08, after a Nest-style round thermostat): a dark face with a ring of ticks over 270°
 // from 5 to 30 °C; only the ticks between the room and the target light up (orange while heating), the target is the long
-// white tick and the large number, the room temperature small under it
+// white tick and the large number, the room temperature small under it. Since 2026-12-12 (the user's choice of mockup 10 of
+// 7 + 8 + 10): a light face in Light mode, a handle on the rim that drags the target, and the ticks near the target magnified
 const LO = 5, HI = 30, STEP = 1 / 3;
 /** @param {number} c */
 const ang = c => (135 + Math.max(0, Math.min(1, (c - LO) / (HI - LO))) * 270) * Math.PI / 180;
@@ -44,14 +47,17 @@ function dial(s, px) {
   let ticks = "";
   for (let i = 0; i <= (HI - LO) / STEP + 1e-9; i++) {
     const c = LO + i * STEP, lit = lo != null && hi != null && c >= lo - 1e-9 && c <= hi + 1e-9;
-    ticks += tick(c, lit ? 70 : 76, 88, lit ? "k lit" : "k");
+    const k = tg == null ? 0 : Math.max(0, 1 - Math.abs(c - tg) / 2);       // the magnifier: longer ticks near the target
+    ticks += tick(c, (lit ? 70 : 76) - k * (lit ? 10 : 14), 88, lit ? "k lit" : "k");
   }
+  const kx = tg == null ? 0 : 100 + 86 * Math.cos(ang(tg)), ky = tg == null ? 0 : 100 + 86 * Math.sin(ang(tg));
+  const knob = tg == null || !s.configured ? "" : `${drag ? `<circle class="dhalo" cx="${kx.toFixed(1)}" cy="${ky.toFixed(1)}" r="19"/>` : ""}<circle class="dknob" cx="${kx.toFixed(1)}" cy="${ky.toFixed(1)}" r="${drag ? 12 : 10}"/>`;
   const top = other ? `${p} set to` : !s.configured ? "not set up" : t == null ? "no reading" : stop ? "safety stop" : d.hold === "shore" ? "no shore power" : d.frost ? "frost guard" : heating(s) ? "heating" : s.mode === "off" ? "off" : "set to";
   const big = tg == null ? "–" : Number.isInteger(tg) ? String(tg) : num(tg, 1);
-  return `<svg class="dial ${cls}" viewBox="0 0 200 200" style="width:${px}px;height:${px}px" role="img" aria-label="${esc(`${top}${tg != null ? ` ${num(tg, 1)} °C` : ""}${t != null ? `, now ${num(t, 1)} °C` : ""}`)}">
-    <circle class="face" cx="100" cy="100" r="96"/><circle class="rim" cx="100" cy="100" r="97"/>${ticks}${tg != null ? tick(tg, 64, 90, "tgt") : ""}
+  return `<svg class="dial ${cls}${knob ? " tctl" : ""}" viewBox="0 0 200 200"${knob ? ` data-hdial="${px}"` : ""} style="width:${px}px;height:${px}px" role="img" aria-label="${esc(`${top}${tg != null ? ` ${num(tg, 1)} °C` : ""}${t != null ? `, now ${num(t, 1)} °C` : ""}`)}">
+    <circle class="face" cx="100" cy="100" r="96"/><circle class="rim" cx="100" cy="100" r="97"/>${ticks}${tg != null ? tick(tg, 58, 90, "tgt") : ""}
     <text class="top" x="100" y="74">${top}</text><text class="big" x="100" y="${big.length > 2 ? 124 : 128}"${big.length > 2 ? ' style="font-size:44px"' : ""}>${big}</text>
-    <text class="now" x="100" y="152">${t != null ? `now ${num(t, 1)}°` : ""}</text>${t != null && s.sensor.humidity != null ? `<text class="hum" x="100" y="172">humidity ${num(s.sensor.humidity, 0)}%</text>` : ""}</svg>`;
+    <text class="now" x="100" y="152">${t != null ? `now ${num(t, 1)}°` : ""}</text>${t != null && s.sensor.humidity != null ? `<text class="hum" x="100" y="172">humidity ${num(s.sensor.humidity, 0)}%</text>` : ""}${knob}</svg>`;
 }
 /** @param {any} s @param {string} cls */
 const modeButtons = (s, cls) => `<div class="seg hmode ${cls}" role="group" aria-label="Heater mode">${["off", "auto", "on"].map(k =>
@@ -100,7 +106,8 @@ const m = {
   enter() { view = "hvac"; },
   tile() {
     const s = m.state.data; if (!s) return `<div class="line">${esc(m.state.err.message)}</div>`;
-    return thermo(s);
+    if (!drag || !lastTile) lastTile = thermo(s);
+    return lastTile;
   },
   mount(el) {
     el.innerHTML = `<div id="hDown"></div>
@@ -125,6 +132,7 @@ const m = {
     // a poll never rebuilds the page while a Day and night slider is held or moved and not saved
     const a = document.activeElement;
     if ($("hDN") && (dn || (a && a.closest("#hDN")))) return;
+    if (drag) return;                                // nor while the dial's handle is dragged
     $("hBody").innerHTML = mainView(s);
   },
 };
@@ -168,6 +176,7 @@ function dnVis(st) {
  * centred on top, Day / Night on the left, the dial with − and +, the mode buttons under each other on the right; its controls
  * are `tctl`, above the tile's link. @param {any} s */
 const TILE_PX = 170;
+let lastTile = "";
 function thermo(s) {
   const d = s.decision || {};
   const state = `<div class="hstate htop ${heating(s) ? "warnc" : ""}">${s.switch.on == null ? "Switch state unknown" : heating(s) ? `Heating${s.on_for_s ? ` for ${dur(s.on_for_s)}` : ""}` : "Heater off"}${d.reason ? ` · ${esc(d.reason)}` : ""}</div>`;
@@ -187,11 +196,31 @@ function stepTarget(dir) {
   const st = s.settings, key = `${per(s)}_c`;
   if (pick) keepPick();
   const cur = tgt && tgt.key === key ? tgt.v : st[key], v = Math.round((cur + dir * 0.5) * 2) / 2;
-  if (v + st.hysteresis_c >= st.max_c) { D.toast(`Not above ${num(st.max_c - st.hysteresis_c - 0.5, 1)} °C: the safety limit is ${num(st.max_c, 0)} °C`, true); return; }
-  if (v - st.hysteresis_c <= st.frost_c || v < 5) { D.toast(`Not below ${num(Math.max(5, st.frost_c + st.hysteresis_c + 0.5), 1)} °C: the frost guard is ${num(st.frost_c, 0)} °C`, true); return; }
+  if (v > hiLimit(st)) { D.toast(`Not above ${num(st.max_c - st.hysteresis_c - 0.5, 1)} °C: the safety limit is ${num(st.max_c, 0)} °C`, true); return; }
+  if (v < loLimit(st)) { D.toast(`Not below ${num(Math.max(5, st.frost_c + st.hysteresis_c + 0.5), 1)} °C: the frost guard is ${num(st.frost_c, 0)} °C`, true); return; }
   if (tgt) clearTimeout(tgt.timer);
   tgt = {key, v, timer: window.setTimeout(sendTarget, 1200)};
   redraw();
+}
+/** The highest and lowest target the server accepts (the safety limit and the frost guard, each with the switch band). @param {any} st */
+const hiLimit = st => Math.ceil((st.max_c - st.hysteresis_c) * 2) / 2 - 0.5;
+/** @param {any} st */
+const loLimit = st => Math.max(5, Math.floor((st.frost_c + st.hysteresis_c) * 2) / 2 + 0.5);
+/** The target where the pointer is on the dial's 270° arc, in 0.5 °C, within the limits. @param {MouseEvent} e @param {Element} svg @param {any} st */
+function dialAt(e, svg, st) {
+  const r = svg.getBoundingClientRect(), x = e.clientX - (r.left + r.width / 2), y = e.clientY - (r.top + r.height / 2);
+  let rel = ((Math.atan2(y, x) * 180 / Math.PI - 135) % 360 + 360) % 360;
+  if (rel > 270) rel = rel > 315 ? 0 : 270;
+  return Math.min(hiLimit(st), Math.max(loLimit(st), Math.round((LO + rel / 270 * (HI - LO)) * 2) / 2));
+}
+/** Set the target being dragged (sent 1.2 s after the handle is let go) and draw the dial again in place. @param {number} v */
+function dragTo(v) {
+  const s = m.state.data; if (!s || !drag) return;
+  const key = `${per(s)}_c`;
+  if (tgt) clearTimeout(tgt.timer);
+  tgt = {key, v, timer: 0};
+  const t = document.createElement("template"); t.innerHTML = dial(s, drag.px);
+  const n = t.content.firstElementChild; if (n) { drag.svg.innerHTML = n.innerHTML; drag.svg.setAttribute("aria-label", n.getAttribute("aria-label") || ""); }
 }
 /** Day or Night picked: − and + change that target; back to the clock's period 60 s after the last tap. @param {string} [p] */
 function keepPick(p) {
@@ -406,5 +435,28 @@ document.addEventListener("click", e => {
 // − and +, on the Overview tile and on the page (the tile may be shown before the page is built)
 document.addEventListener("click", e => {
   const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-hstep]")); if (b) stepTarget(+(b.dataset.hstep || 0));
+});
+// the handle on the dial's rim (the user's choice of 2026-12-12): drag it round, or tap the ring; a tap in the middle of the
+// Overview tile's dial still opens the page
+document.addEventListener("pointerdown", e => {
+  const svg = /** @type {SVGSVGElement | null} */ (/** @type {Element} */ (e.target).closest("[data-hdial]")), s = m.state.data; if (!svg || !s) return;
+  const r = svg.getBoundingClientRect();
+  if (Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) < r.width * 0.3) return;
+  e.preventDefault(); svg.setPointerCapture(e.pointerId);
+  if (pick) keepPick();
+  drag = {svg, px: +(svg.dataset.hdial || TILE_PX)}; dragTo(dialAt(e, svg, s.settings));
+  const move = (/** @type {PointerEvent} */ ev) => dragTo(dialAt(ev, svg, s.settings));
+  const end = () => {
+    svg.removeEventListener("pointermove", move); svg.removeEventListener("pointerup", end); svg.removeEventListener("pointercancel", end);
+    drag = null; lastTile = "";
+    if (tgt) { if (tgt.v === s.settings[tgt.key]) tgt = null; else tgt.timer = window.setTimeout(sendTarget, 1200); }
+    redraw();
+  };
+  svg.addEventListener("pointermove", move); svg.addEventListener("pointerup", end); svg.addEventListener("pointercancel", end);
+});
+document.addEventListener("click", e => {
+  const svg = /** @type {Element} */ (e.target).closest("[data-hdial]"); if (!svg || !svg.closest(".tile")) return;
+  const r = svg.getBoundingClientRect();
+  if (Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) < r.width * 0.3) location.hash = "#hvac";
 });
 D.register(m);

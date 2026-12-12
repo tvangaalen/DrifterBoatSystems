@@ -166,3 +166,24 @@ test("Heater: Night picked on the tile shows the night target and − / + change
   await expect(page).toHaveURL(/#overview/);
   expect(errors).toEqual([]);
 });
+
+test("HVAC: the dial's rim handle drags the target (sent once, after letting go); a tap in the middle of the tile's dial opens the page", async ({ page }) => {
+  const posts: Posted[] = [];
+  const errors = await setUp(page, { posts });
+  await open(page, "#overview", null);
+  const tile = page.locator("#ovTiles .tile").filter({ has: page.locator("a[href='#hvac']") });
+  const dial = tile.locator(".dial[data-hdial]"); await expect(dial.locator(".dknob")).toHaveCount(1); await dial.scrollIntoViewIfNeeded();
+  const k = (await dial.locator(".dknob").boundingBox())!, b = (await dial.boundingBox())!;
+  const cx = b.x + b.width / 2, cy = b.y + b.height / 2, a = (135 + (22 - 5) / 25 * 270) * Math.PI / 180;   // 22 °C on the 270° arc
+  await page.mouse.move(k.x + k.width / 2, k.y + k.height / 2); await page.mouse.down();
+  await page.mouse.move(cx + b.width * 0.42 * Math.cos(a), cy + b.width * 0.42 * Math.sin(a), { steps: 8 });
+  await expect(dial.locator(".dhalo")).toHaveCount(1); await expect(dial.locator(".big")).toHaveText("22");
+  await page.mouse.up();
+  await expect(tile.locator(".dial .dhalo")).toHaveCount(0);
+  await expect.poll(() => posts.map(p => [p.url, p.body])).toEqual([["/api/hvac/api/settings", { day_c: 22 }]]);
+  await expect(page).toHaveURL(/#overview/);
+  await page.mouse.click(cx, cy);
+  await expect(page).toHaveURL(/#hvac/);
+  await expect(page.locator("#hBody .dial[data-hdial] .dknob")).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
