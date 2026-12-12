@@ -94,6 +94,8 @@
 - Overview keeps its scroll position (only changed tiles redrawn); day/night handles white in Light mode
 - Heater: drag the target with a handle on the dial's rim, magnified ticks near the target, a light dial in Light mode
   (tile and page)
+- Heater: Energy use card (mockup 1): the switch's power now, kWh today/yesterday/7 days and kWh per hour or day, added
+  up on the server from the switch's own power reading
 
 ## 1.4
 

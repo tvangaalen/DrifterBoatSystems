@@ -15,6 +15,8 @@ The API behind the **HVAC** module of the Drifter app, version `1.0.0`: a thermo
 
 Nothing is switched or pushed until both devices have a device id and a local key (typed on HVAC → Settings; the page
 only ever sees their last 4 characters). The local keys live in `devices.json` only: never commit them. The data points
-(sensor temperature dp 1 in tenths, humidity dp 2, switch dp 1) are defaults to check against the real devices.
+(sensor temperature dp 1 in tenths, humidity dp 2, switch dp 1) are defaults to check against the real devices. The switch's
+energy data points were read on the real switch (2026-12-12): power dp 19 in tenths of a watt, current dp 18 in mA, voltage dp 20
+in tenths of a volt; the controller adds the power up into Wh per hour (`history.json`, 8 days) for the page's *Energy use*.
 
 Tests: `.venv\Scripts\python.exe -m unittest test_hvac` (no test reaches a device or Pushover).
