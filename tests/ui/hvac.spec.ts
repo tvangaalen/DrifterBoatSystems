@@ -21,9 +21,9 @@ test("HVAC: the tile and the page send the mode; the page shows the thermostat, 
 
   await open(page, "#hvac", null);
   await expect(page.locator("#hBody .hmain.htile")).toHaveCount(1); await expect(page.locator("#hBody .hmain .dial .hum")).toHaveCount(1);   // the same thermostat as the tile
-  await expect(page.locator(".hstrip .d")).toContainText("Day 20.0");
+  await expect(page.locator("#hdn_day_from_t")).toHaveText("07:00"); await expect(page.locator(".hdnbar .hknob")).toHaveCount(2);   // a sun and a moon on the 24-hour bar
   await expect(page.locator(".hchart .tl")).toHaveCount(1); await expect(page.locator(".hchart .tb")).toHaveCount(1);
-  await expect(page.locator(".hchart .th")).toHaveCount(1); await expect(page.locator(".hchart clipPath rect")).not.toHaveCount(0);
+  await expect(page.locator(".hchart .th")).toHaveCount(1); await expect(page.locator(".hchart rect.ton")).not.toHaveCount(0);   // the heater-on ribbon between the panels
   await expect(page.locator(".hleg")).toHaveText(/Temperature.*Heater on.*Switch band.*Humidity/);
   await expect(page.locator(".hchips .chip.bad")).toHaveCount(0);
   await expect(page.locator("#hLogFold")).not.toHaveAttribute("open", "");    // the log is folded by default
