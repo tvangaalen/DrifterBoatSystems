@@ -87,6 +87,8 @@
 - Heater tile: the mode buttons under each other on the right of the dial (less height)
 - Washer tile: one button that follows the washer (Power on & start, Start now, Pause, Resume); washer POST /api/power-
   start
+- Heater: Day/Night picker left of the dial, humidity in the dial, the page uses the tile's thermostat; Energy History:
+  Shore power chart, State of charge bridges a silent battery; Washer tile: Pause in the 'on' colour
 
 ## 1.4
 
