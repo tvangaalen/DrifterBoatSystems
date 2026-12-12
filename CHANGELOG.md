@@ -89,6 +89,8 @@
   start
 - Heater: Day/Night picker left of the dial, humidity in the dial, the page uses the tile's thermostat; Energy History:
   Shore power chart, State of charge bridges a silent battery; Washer tile: Pause in the 'on' colour
+- Heater: Day and night as one 24-hour bar with a sun and a moon handle (mockup 2); Temperature chart in two panels with
+  the heater-on ribbon between (mockup 5)
 
 ## 1.4
 
