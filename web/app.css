@@ -677,7 +677,7 @@ details.repfold{margin:4px 16px 12px}details.repfold .mdreport{padding:0 0 4px} 
 .hdnbar{position:relative;height:96px;margin-top:4px}.hdnbg{position:absolute;left:18px;right:18px;top:40px;height:16px;border-radius:8px;background:var(--accent);overflow:hidden}
 .hdnbg i{position:absolute;top:0;bottom:0;background:var(--warn)}
 .hdnt{position:absolute;top:6px;transform:translateX(-50%);font-size:14px;pointer-events:none}
-.hknob{position:absolute;top:32px;width:32px;height:32px;margin-left:-16px;border-radius:50%;background:var(--fg);display:flex;align-items:center;justify-content:center;pointer-events:none;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.hknob{position:absolute;top:32px;width:32px;height:32px;margin-left:-16px;border-radius:50%;background:var(--knob);display:flex;align-items:center;justify-content:center;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.35)}
 .hknob .i{width:18px;height:18px}.hknob.d{color:var(--warn)}.hknob.n{color:var(--accent)}
 .hdnbar input{position:absolute;left:0;top:28px;width:100%;height:40px;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none}
 .hdnbar input::-webkit-slider-runnable-track{background:none;height:40px}

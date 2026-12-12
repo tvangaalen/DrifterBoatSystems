@@ -137,14 +137,16 @@ async function run(m, el, fn, okMsg) {
 }
 
 // ---------------------------------------------------------------- overview
+/** @type {string[]} the HTML of each Overview tile as last drawn */
+let ovHtml = [];
 function renderOverview() {
   const el = page("overview");
   if (!el.dataset.built) {
     el.dataset.built = "1";
-    el.innerHTML = `<div class="grid g2" id="ovTiles"></div>`;
+    el.innerHTML = `<div class="grid g2" id="ovTiles"></div>`; ovHtml = [];
   }
   // the navigation's order, except a page with `ovLast` (the washer: the user's choice of 2026-11-19), whose tile comes last
-  $("ovTiles").innerHTML = [...mods.filter(m => !m.ovLast), ...mods.filter(m => m.ovLast)].map(m => {
+  const html = [...mods.filter(m => !m.ovLast), ...mods.filter(m => m.ovLast)].map(m => {
     let body = `<div class="line muted">Loading…</div>`;
     try { if (m.tile && (m.state.data || m.state.err)) body = m.tile(); } catch (e) { body = `<div class="err">${esc(e.message)}</div>`; }
     const b = m.badge ? m.badge() : null;
@@ -153,7 +155,14 @@ function renderOverview() {
     return `<div class="card tile"><a class="tlink" href="#${m.id}" aria-label="${esc(m.title)}"></a><div class="th"><span class="ic">${icon(m.icon)}</span><h3>${esc(m.title)}</h3>${tag}
       ${m.state.err ? '<span class="badge warn">offline</span>' : b === "bad" ? '<span class="badge bad">alarm</span>' : b === "warn" ? '<span class="badge warn">check</span>' : ""}
       ${icon("chev", "i chev")}</div>${body}</div>`;
-  }).join("");
+  });
+  // Only a tile whose content changed is replaced, and the scroll position is kept: rebuilding every tile each poll
+  // made the iPhone jump up from the bottom of the page (2026-12-12).
+  const grid = $("ovTiles"), y = window.scrollY;
+  if (grid.children.length !== html.length || ovHtml.length !== html.length) grid.innerHTML = html.join("");
+  else html.forEach((h, i) => { if (h !== ovHtml[i]) grid.children[i].outerHTML = h; });
+  ovHtml = html;
+  if (window.scrollY !== y) window.scrollTo(0, y);
   setSubtitle(new Intl.DateTimeFormat("en-GB", {weekday: "long", day: "numeric", month: "long"}).format(new Date()));
 }
 
