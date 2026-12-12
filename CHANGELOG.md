@@ -96,6 +96,8 @@
   (tile and page)
 - Heater: Energy use card (mockup 1): the switch's power now, kWh today/yesterday/7 days and kWh per hour or day, added
   up on the server from the switch's own power reading
+- Energy settings: the Shore power card no longer breaks on an answer without a mode; its browser test answers the
+  command like the server (it failed now and then on CI)
 
 ## 1.4
 
