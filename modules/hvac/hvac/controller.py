@@ -3,6 +3,9 @@
 - It only switches when it knows the switch's state, and verifies every command by reading the switch back.
 - A safety stop (no fresh reading, too warm, the maximum on time) and a switch that has not answered for
   SWITCH_SILENT_S are pushed once per episode; the frost guard switching on is pushed once per episode.
+- A silent switch is not pushed while the energy module reports no shore power and the inverter off (the switch then
+  has no power: the user's choice of 2026-12-14); asked only while the switch is silent. Once power is back the switch
+  gets SWITCH_SILENT_S again before it is pushed. Unknown (energy module not answering) is pushed as before.
 - The switch's state is followed even when someone uses the Tuya app: the times on/off count from what it really did.
 - The switch's own power reading (the same read, no extra traffic) is shown and added up into Wh per hour: power x the
   time since the previous read, only when that read is at most METER_GAP_S old (a gap is not guessed).
@@ -82,8 +85,10 @@ class Notifier:
 
 
 class Controller:
-    def __init__(self, store: Store, io=tuya_io, notifier: Notifier | None = None, clock=time.time, minute=local_minute, shore=shore_io.read):
-        self.store, self.io, self.notifier, self.clock, self.minute, self.shore = store, io, notifier, clock, minute, shore
+    def __init__(self, store: Store, io=tuya_io, notifier: Notifier | None = None, clock=time.time, minute=local_minute, shore=shore_io.read,
+                 supply=shore_io.supply):
+        self.store, self.io, self.notifier, self.clock, self.minute, self.shore, self.supply = store, io, notifier, clock, minute, shore, supply
+        self.no_power = False; self.power_back: float | None = None
         self.shore_state = {"connected": None, "read_at": None, "error": None}
         self.lock = threading.RLock(); self.wake = threading.Event(); self.stop = threading.Event()
         self.sensor = {"temp": None, "humidity": None, "read_at": None, "error": None}
@@ -213,7 +218,8 @@ class Controller:
         if dec.hold == "shore" and "shore" not in self.pushed: self.pushed.add("shore"); self._event(now, f"Held off: {dec.reason}")
         elif dec.hold != "shore" and "shore" in self.pushed: self.pushed.discard("shore"); self._event(now, "Shore power back: no longer held off" if self.store.settings().get("shore_only") else "Shore power only switched off")
         silent = self.switch.get("since_error")
-        if silent and now - silent >= SWITCH_SILENT_S:
+        self._check_power(now, silent)
+        if silent and not self.no_power and now - max(silent, self.power_back or 0) >= SWITCH_SILENT_S:
             if "switch" not in self.pushed:
                 self.pushed.add("switch"); self._event(now, "Switch not answering")
                 self._push("safety", f"The HVAC switch has not answered for {round((now - silent) / 60)} min: {self.switch.get('error')}")
@@ -221,6 +227,16 @@ class Controller:
         if dec.frost and dec.on and "frost" not in self.pushed:
             self.pushed.add("frost"); self._push("frost", f"Frost guard switched the heater on at {temp:.1f} °C")
         elif not dec.frost: self.pushed.discard("frost")
+
+    def _check_power(self, now: float, silent: float | None) -> None:
+        """While the switch is silent: has it any power? None without shore power and with the inverter off."""
+        if not silent: self.no_power = False; self.power_back = None; return
+        try: sup = self.supply()
+        except shore_io.ShoreError: sup = {}
+        off = sup.get("shore") is False and sup.get("inverter") is False
+        if off and not self.no_power: self._event(now, "Switch has no power: no shore power and the inverter off (no alarm)")
+        elif self.no_power and not off: self.power_back = now; self._event(now, "Power back for the switch: no alarm for another 5 min")
+        self.no_power = off
 
     def _push(self, event: str, message: str) -> None:
         p = self.store.notify()[event]
@@ -237,7 +253,7 @@ class Controller:
             now = self.clock(); st = self.store.state(); s = self.store.settings(); d = self.decision
             on_for = now - st["on_since"] if st["on_since"] else None
             return {"now": now, "mode": st["mode"], "on_until": st["on_until"], "rest_until": st["rest_until"] if st["rest_until"] and st["rest_until"] > now else None,
-                    "sensor": dict(self.sensor), "switch": {k: v for k, v in self.switch.items()}, "on_for_s": on_for, "configured": self.configured(),
+                    "sensor": dict(self.sensor), "switch": {**self.switch, "no_power": self.no_power}, "on_for_s": on_for, "configured": self.configured(),
                     "decision": None if d is None else {"on": d.on, "reason": d.reason, "safety": d.safety, "frost": d.frost, "period": d.period, "target": d.target, "hold": d.hold},
                     "shore": dict(self.shore_state), "energy": self._totals(now),
                     "settings": s, "limits": {k: [lo, hi] for k, (_n, lo, hi, _w) in LIMITS.items()}, "devices": self.store.devices_masked(), "notify": self.store.notify(), "events": EVENTS,

@@ -95,7 +95,9 @@ class ControllerTest(unittest.TestCase):
         for n in ("switch", "sensor"): self.store.set_device(n, {"id": "bf0123456789abcdef", "key": KEY})
         self.t = 1_000_000.0; self.io = FakeIO(); self.push = Pushes()
         self.shore = True
-        self.c = Controller(self.store, io=self.io, notifier=self.push, clock=lambda: self.t, minute=lambda t: 12 * 60, shore=lambda: self.shore)
+        self.supply = {"shore": True, "inverter": False}
+        self.c = Controller(self.store, io=self.io, notifier=self.push, clock=lambda: self.t, minute=lambda t: 12 * 60, shore=lambda: self.shore,
+                            supply=lambda: self.supply)
         self.c.set_mode("auto")
 
     def tearDown(self): self.dir.cleanup()
@@ -155,6 +157,25 @@ class ControllerTest(unittest.TestCase):
         for _ in range(SWITCH_SILENT_S // 10 + 1): self.tick()
         self.assertIn("switch has not answered", self.push.sent[-1][1])
 
+    def test_switch_without_power_not_pushed(self):
+        self.supply = {"shore": False, "inverter": False}; self.io.switch_down = True
+        for _ in range(2 * SWITCH_SILENT_S // 10): self.tick()
+        self.assertEqual(self.push.sent, []); self.assertTrue(self.c.snapshot()["switch"]["no_power"])
+        self.assertIn("no power", self.store.history()["events"][-1][1])
+        self.supply = {"shore": False, "inverter": True}                                  # inverter on: it gets 5 min again
+        for _ in range(SWITCH_SILENT_S // 10 - 1): self.tick()
+        self.assertEqual(self.push.sent, [])
+        self.tick(20); self.assertIn("switch has not answered", self.push.sent[-1][1])
+        self.io.switch_down = False; self.tick(); self.assertFalse(self.c.snapshot()["switch"]["no_power"])
+
+    def test_switch_silent_pushed_when_power_unknown(self):
+        def fail(): raise ShoreError("energy module not answering")
+        for sup in ({"shore": None, "inverter": False}, {"shore": False, "inverter": None}, fail):
+            self.c.pushed.clear(); self.push.sent.clear(); self.c.supply = sup if callable(sup) else (lambda sup=sup: sup)
+            self.io.switch_down = False; self.tick(); self.io.switch_down = True
+            for _ in range(SWITCH_SILENT_S // 10 + 1): self.tick()
+            self.assertIn("switch has not answered", self.push.sent[-1][1])
+
     def test_follows_the_tuya_app_and_mode_off_switches_off(self):
         self.c.set_mode("off"); self.io.on = True; self.tick()
         self.assertEqual(self.io.sent, [False]); self.assertFalse(self.io.on)
@@ -189,11 +210,22 @@ class ShoreReadTest(unittest.TestCase):
     def test_unreachable_is_an_error(self):
         with self.assertRaises(ShoreError): shore_read("http://127.0.0.1:9", token="t", timeout=1)
 
+    def test_supply_from_the_energy_status(self):
+        from unittest import mock
+        from hvac import shore
+        cases = [({"sources": {"shore": {"voltage": 0.0, "connected": False}}, "combimaster": {"inverter_enabled": 0.0}}, {"shore": False, "inverter": False}),
+                 ({"sources": {"shore": {"voltage": 231.0, "connected": True}}, "combimaster": {"inverter_enabled": 1.0}}, {"shore": True, "inverter": True}),
+                 ({"sources": {"shore": {"voltage": None}}, "combimaster": {"inverter_enabled": None}}, {"shore": None, "inverter": None}), ({}, {"shore": None, "inverter": None})]
+        for data, want in cases:
+            with mock.patch.object(shore, "_energy", return_value=data): self.assertEqual(shore.supply(), want)
+        with self.assertRaises(ShoreError): shore.supply("http://127.0.0.1:9", token="t", timeout=1)
+
 
 class ApiTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory(); self.store = Store(self.dir.name); self.io = FakeIO()
-        self.ctl = Controller(self.store, io=self.io, notifier=Pushes(), clock=lambda: 1_000_000.0, minute=lambda t: 720, shore=lambda: True)
+        self.ctl = Controller(self.store, io=self.io, notifier=Pushes(), clock=lambda: 1_000_000.0, minute=lambda t: 720, shore=lambda: True,
+                              supply=lambda: {"shore": True, "inverter": False})
         self.c = TestClient(create_app(self.ctl, token="t"))
 
     def tearDown(self): self.dir.cleanup()

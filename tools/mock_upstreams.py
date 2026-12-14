@@ -385,7 +385,8 @@ class HVAC:
                 a = b
         store.add_switch(now - 1500, True); store.update_state(mode="auto", on_since=now - 1500, off_since=None)
         store.add_event(now - 1500, "On: Below 19.5 °C"); store.add_event(now - 4000, "Off: Reached 20.5 °C"); store.add_event(now - 9000, "Mode Auto (app)")
-        self.ctl = Controller(store, io=IO(), notifier=Push(), clock=clock, shore=lambda: True)   # never the real energy module
+        self.ctl = Controller(store, io=IO(), notifier=Push(), clock=clock, shore=lambda: True,
+                              supply=lambda: {"shore": True, "inverter": False})   # never the real energy module
         self.ctl.tick()
 
     def get(self, path, q):

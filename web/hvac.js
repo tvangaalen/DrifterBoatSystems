@@ -75,7 +75,8 @@ function chips(s) {
   const st = s.settings, d = s.decision || {}, out = [];
   if (!s.configured) return [["warn", "Devices not set up"]];
   out.push(fresh(s) ? ["ok", `Sensor ${dur(s.now - s.sensor.read_at)} ago`] : ["bad", s.sensor.read_at ? `Sensor silent ${dur(s.now - s.sensor.read_at)}` : "No sensor reading", s.sensor.error]);
-  out.push(s.switch.error ? ["bad", "Switch not answering", s.switch.error] : ["ok", "Switch answers"]);
+  out.push(!s.switch.error ? ["ok", "Switch answers"] : s.switch.no_power ? ["warn", "Switch has no power (no shore power, inverter off)", s.switch.error]
+    : ["bad", "Switch not answering", s.switch.error]);
   out.push(s.rest_until ? ["warn", `Resting until ${hm(s.rest_until)}`] : [d.safety === "max_on" ? "bad" : "ok", `On ${Math.round((s.on_for_s || 0) / 60)} / ${Math.round(st.max_on_s / 60)} min`]);
   out.push([d.safety === "max_temp" ? "bad" : "ok", `Max ${num(st.max_c, 0)} °C`]);
   if (st.shore_only) out.push(s.shore && s.shore.connected === true ? ["ok", "Shore power"] : ["warn", s.shore && s.shore.connected === false ? "No shore power: held off" : "Shore power unknown: held off"]);
@@ -100,7 +101,7 @@ const m = {
     const s = m.state.data; if (!s) return null;
     if (!s.configured) return "warn";
     const d = s.decision || {};
-    return ["stale", "max_temp", "max_on"].includes(d.safety) || s.switch.error ? "bad" : null;
+    return ["stale", "max_temp", "max_on"].includes(d.safety) || (s.switch.error && !s.switch.no_power) ? "bad" : null;
   },
   /** The safety state in the tile's header, like Energy's Float badge: "Safety OK" or the first thing that holds it off. */
   tag() {
@@ -402,7 +403,7 @@ function devStatus(s) {
   for (const n of ["switch", "sensor"]) {
     const el = $("hdst_" + n); if (!el) continue;
     const d = s.devices[n], r = n === "switch" ? s.switch : s.sensor;
-    el.innerHTML = !d.configured ? '<span class="badge warn">Not set up</span>' : r.error ? `<span class="badge bad" title="${esc(r.error)}">No answer</span>`
+    el.innerHTML = !d.configured ? '<span class="badge warn">Not set up</span>' : r.error ? (r.no_power ? '<span class="badge warn">No power</span>' : `<span class="badge bad" title="${esc(r.error)}">No answer</span>`)
       : r.read_at ? `<span class="badge ok">Connected · v${esc(d.version)}</span>` : '<span class="badge">Waiting</span>';
   }
 }
