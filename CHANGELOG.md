@@ -98,6 +98,7 @@
   up on the server from the switch's own power reading
 - Energy settings: the Shore power card no longer breaks on an answer without a mode; its browser test answers the
   command like the server (it failed now and then on CI)
+- HVAC: no switch alarm while it has no power (no shore power and the inverter off)
 
 ## 1.4
 
